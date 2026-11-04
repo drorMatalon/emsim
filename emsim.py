@@ -1,5 +1,5 @@
 # emsim entry point: reads a project's model.xml, runs what changed since the last run, and saves the history.
-# Usage: python emsin.py --root <project_dir> [--view] [--force]
+# Usage: python emsim.py --root <project_dir> [--view] [--force] [--extract]
 
 # =========================================
 # Imports
@@ -10,9 +10,10 @@ import sys
 from pathlib import Path
 
 from lib.common_functions import print_title
+from lib.extract.gerber_generator import gerber_generator
 from lib.proccessing.post_processor import post_processor
 from lib.sim.sim_engine import sim_engine, view_model
-from lib.support.config_parser import ConfigError, config_parser
+from lib.support.config_parser import ConfigError, config_parser, gerber_config_parser
 from lib.support.defines import GHZ
 from lib.support.project_handler import ProjectError, clear_generated_dirs, find_rerun_level, project_handler, save_history
 
@@ -21,19 +22,21 @@ from lib.support.project_handler import ProjectError, clear_generated_dirs, find
 # =========================================
 
 def parse_arguments():
-    """Read the command line: the project folder, and the view / force modes."""
+    """Read the command line: the project folder, and the view / force / extract modes."""
     parser = argparse.ArgumentParser(description = "Antenna simulation with openEMS")
     parser.add_argument("--root", required = True, help = "project folder holding model.xml")
     parser.add_argument("--view", action = "store_true", help = "only build the model and open it in AppCSXCAD")
     parser.add_argument("--force", action = "store_true",
                         help = "clear History, Sim and Outputs (model.xml is kept), then run everything again")
+    parser.add_argument("--extract", action = "store_true",
+                        help = "only write the <gerber> layers and production README into Outputs/gerber, no simulation")
     return parser.parse_args()
 
 def print_model_summary(params, rerun_level, rerun_reason):
     """Print what was parsed and what will run, one line each."""
     frequencies = params["frequencies"]
     monitors = params["monitors"]
-    print(f"{'Model':<9}: {len(params['boxes'])} boxes, {len(params['ports'])} ports, "
+    print(f"{'Model':<9}: {len(params['shapes'])} shapes, {len(params['ports'])} ports, "
           f"{frequencies[0] / GHZ:g}-{frequencies[-1] / GHZ:g} GHz ({len(frequencies)} points)")
     print(f"{'Monitors':<9}: {len(monitors['s_params'])} s_params, {len(monitors['far_field'])} far field, "
           f"{len(monitors['near_field'])} near field")
@@ -58,13 +61,25 @@ def print_saved_files(saved_files):
     for file_path in saved_files:
         print(f"  {file_path}")
 
+def run_extraction(params, paths):
+    """Read and validate the model's <gerber> section, then write the gerber files and the production README."""
+    params["gerber"] = gerber_config_parser(paths["model"], params["shapes"])
+    print_title("Gerber extraction")
+    saved_files = gerber_generator(params, paths)
+    print_title("Done")
+    print_saved_files(saved_files)
+
 def run_project(arguments):
-    """Check the project, parse its model, then view it or run the simulations; history is saved only at the end."""
+    """Check the project, parse its model, then view it or run the simulations; history is saved twice, after the
+    simulations and after the post-processing, so a crash in post-processing does not force a new simulation."""
     print_title(f"emsim: {Path(arguments.root).resolve().name}")
     paths = project_handler(arguments.root)
     params = config_parser(paths["model"])
     if arguments.view:
         view_model(params, paths)
+        return
+    if arguments.extract:
+        run_extraction(params, paths)
         return
     rerun_level, rerun_reason = select_rerun_level(paths, params, arguments.force)
     print_model_summary(params, rerun_level, rerun_reason)
@@ -75,9 +90,11 @@ def run_project(arguments):
         return
     if rerun_level == "simulate":
         run_simulations(params, paths)
+        save_history(paths, params, "simulated")
+        print(f"{'History':<9}: simulation saved", flush = True)
     print_title("Post-processing")
     saved_files = post_processor(params, paths)
-    save_history(paths, params)
+    save_history(paths, params, "post_processed")
     print_title("Done, history saved")
     print_saved_files(saved_files)
 

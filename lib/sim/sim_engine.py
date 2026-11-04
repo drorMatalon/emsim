@@ -103,8 +103,8 @@ def add_ports(fdtd, params, port_name):
 def add_far_field_box(fdtd, params):
     """Add the NF2FF box halfway between the model and the air region edge, away from both the geometry and the PML.
     It is always added and records in the time domain, so any far field monitor can be calculated later without a new run."""
-    bounding_box = calculate_bounding_box(params["boxes"])
-    air_region = calculate_air_region(params["boxes"], params["mesh"]["air_margin"], params["frequencies"][0])
+    bounding_box = calculate_bounding_box(params["shapes"])
+    air_region = calculate_air_region(params["shapes"], params["mesh"]["air_margin"], params["frequencies"][0])
     start = []
     stop = []
     for axis in AXES:

@@ -1,0 +1,113 @@
+<!-- Printed half-wave dipole for 2.4 GHz on FR4: two arms along x (polarised along x), fed by a port across the gap. -->
+<!-- dipole_l is the total tip-to-tip length, about 0.45 wavelength since the FR4 under it shortens it. -->
+<!-- Units: length [mm], frequency [GHz], resistance [Ohm]. Metals are flat sheets (z start = z stop). -->
+
+<model>
+
+	<!-- ========== -->
+	<!-- Parameters -->
+	<!-- ========== -->
+
+    <!-- Board: substrate width (x), length (y) and height (z). -->
+    <parameter>
+        <symbol> sub_w </symbol>
+        <value> 80 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> sub_l </symbol>
+        <value> 60 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> sub_h </symbol>
+        <value> 1.6 </value>
+    </parameter>
+
+    <!-- Dipole: dipole_l sets the resonance -->
+    <parameter>
+        <symbol> dipole_w </symbol>
+        <value> 2 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> dipole_l </symbol>
+        <value> 0.475 * 3e8 / 2.4e9 / 1.4 * 1e3 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> gap </symbol>
+        <value>  1 </value>
+    </parameter>
+
+	<!-- =================== -->
+	<!-- Geometry definition -->
+	<!-- =================== -->
+
+    <box>
+        <name> sub </name>
+        <material> FR4 </material>
+        <x> [-{sub_w}/2, {sub_w}/2] </x>
+        <y> [-{sub_l}/2, {sub_l}/2] </y>
+        <z> [0, {sub_h}] </z>
+    </box>
+
+    <!-- Dipole body -->
+    <box>
+        <name> dipole_l_arm </name>
+        <material> copper </material>
+        <x> [-{dipole_l}/2, -{gap}/2] </x>
+        <y> [-{dipole_w}/2, {dipole_w}/2] </y>
+        <z> {sub_h} </z>
+    </box>
+
+    <box>
+        <name> dipole_r_arm </name>
+        <material> copper </material>
+        <x> [{gap}/2, {dipole_l}/2] </x>
+        <y> [-{dipole_w}/2, {dipole_w}/2] </y>
+        <z> {sub_h} </z>
+    </box>
+
+	<!-- =========== -->
+	<!-- Proccessing -->
+	<!-- =========== -->
+
+    <!-- Balanced port: across the gap between the arms, as wide as the arms -->
+    <port>
+        <name> p1 </name>
+        <resistance> 50 </resistance>
+        <direction> x </direction>
+        <x> [-{gap}/2, {gap}/2] </x>
+        <y> [-{dipole_w}/2, {dipole_w}/2] </y>
+        <z> {sub_h} </z>
+    </port>
+
+    <!-- 10 MHz steps, so 2.4 GHz is a sweep point. -->
+    <frequency>
+        <start> 2.0 </start>
+        <stop> 2.8 </stop>
+        <points> 81 </points>
+    </frequency>
+
+    <mesh>
+        <cells_per_wavelength> 20 </cells_per_wavelength>
+        <air_margin> 0.25 </air_margin>
+    </mesh>
+
+    <monitors>
+
+        <s_params>
+            <port> p1 </port>
+        </s_params>
+
+        <far_field>
+            <name> ff_2_4 </name>
+            <port> p1 </port>
+            <frequency> 2.4 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+    </monitors>
+
+</model>

@@ -12,7 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from lib.common_functions import calculate_sweep_frequencies, create_points
-from lib.support.config_validator import config_validator
+from lib.support.config_validator import config_validator, validate_gerber
 from lib.support.defines import AXES, DEFAULT_AIR_MARGIN, DEFAULT_CELLS_PER_WAVELENGTH, GHZ, MATERIALS_PATH
 
 # =========================================
@@ -29,8 +29,22 @@ def config_parser(model_path):
     errors = config_validator(model, materials)
     if errors:
         raise ConfigError(f"{model_path} has {len(errors)} errors:\n  " + "\n  ".join(errors))
-    model["materials"] = select_used_materials(model["boxes"], materials)
+    model["materials"] = select_used_materials(model["shapes"], materials)
     return create_sample_points(model)
+
+def gerber_config_parser(model_path, shapes):
+    """Read and validate the optional <gerber> section; only --extract calls it, so a normal run never checks it.
+    The shapes come from config_parser, since every layer must match flat shapes of the model."""
+    materials = read_materials(MATERIALS_PATH)
+    root = load_xml_root(model_path, "model")
+    apply_parameters(root)
+    gerber = read_gerber(root.find("gerber"))
+    if gerber is None:
+        raise ConfigError(f"{model_path}: --extract needs a <gerber> section")
+    errors = validate_gerber(gerber, shapes, materials)
+    if errors:
+        raise ConfigError(f"{model_path} <gerber> has {len(errors)} errors:\n  " + "\n  ".join(errors))
+    return gerber
 
 # =========================================
 # Reading
@@ -60,15 +74,16 @@ def read_material(element):
     return material
 
 def read_model(path):
-    """Read model.xml into a dict of boxes, ports, frequency, mesh and monitors."""
+    """Read model.xml into a dict of shapes, ports, frequency, mesh and monitors. The optional <gerber> is allowed
+    but not read here; gerber_config_parser reads it only for --extract."""
     root = load_xml_root(path, "model")
-    check_tags(root, ["parameter", "box", "port", "frequency", "mesh", "monitors"], "model")
-    for tag in ("frequency", "mesh", "monitors"):
+    check_tags(root, ["parameter", "box", "polygon", "port", "frequency", "mesh", "monitors", "gerber"], "model")
+    for tag in ("frequency", "mesh", "monitors", "gerber"):
         if len(root.findall(tag)) > 1:
             raise ConfigError(f"model: <{tag}> appears more than once")
     apply_parameters(root)
     model = {
-        "boxes": [read_box(element) for element in root.findall("box")],
+        "shapes": read_shapes(root),
         "ports": [read_port(element) for element in root.findall("port")],
         "frequency": read_frequency(root.find("frequency")),
         "mesh": read_mesh(root.find("mesh")),
@@ -77,30 +92,72 @@ def read_model(path):
     return model
 
 def apply_parameters(root):
-    """Replace every parameter symbol by its value, as text, in all the other tags, so the rest reads plain expressions.
-    The value goes in brackets, so -L/2 stays right when L is an expression; only whole words are replaced."""
+    """Replace every {symbol} by its value, as text, in all the other tags, so the rest reads plain expressions.
+    The value goes in brackets, so -{L}/2 stays right when L is an expression; a { left after that is a typo."""
     parameters = root.findall("parameter")
     symbols = [get_text(parameter, "symbol", "parameter") for parameter in parameters]
     for parameter, symbol in zip(parameters, symbols):
         check_tags(parameter, ["symbol", "value"], f"parameter '{symbol}'")
-        if not re.fullmatch(r"[A-Za-z_]+", symbol):
-            raise ConfigError(f"parameter '{symbol}': a symbol may contain only letters and _, no numbers")
         if symbols.count(symbol) > 1:
             raise ConfigError(f"parameter '{symbol}': is defined more than once")
         value = get_text(parameter, "value", f"parameter '{symbol}'")
         for element in root.iter():
             if element.text and element.tag != "symbol":
-                element.text = re.sub(rf"\b{symbol}\b", f"({value})", element.text)
+                element.text = element.text.replace(f"{{{symbol}}}", f"({value})")
+    for element in root.iter():
+        if element.text and "{" in element.text:
+            raise ConfigError(f"<{element.tag}> '{element.text.strip()}' uses a parameter that is not defined")
+
+def read_shapes(root):
+    """Read every box and polygon in file order. Every shape keeps its x / y / z bounding ranges, so the mesh,
+    the size checks and the air region treat all shapes the same; only the geometry builder looks at the shape."""
+    shapes = []
+    for element in root:
+        if element.tag == "box":
+            shapes.append(read_box(element))
+        elif element.tag == "polygon":
+            shapes.append(read_polygon(element))
+    return shapes
 
 def read_box(element):
     """Read one box: a material filling an axis aligned x / y / z range."""
     name = get_text(element, "name", "box")
     where = f"box '{name}'"
     check_tags(element, ["name", "material", "x", "y", "z"], where)
-    box = {"name": name, "material": get_text(element, "material", where)}
+    box = {"name": name, "material": get_text(element, "material", where), "shape": "box"}
     for axis in AXES:
         box[axis] = get_range(element, axis, where)
     return box
+
+def read_polygon(element):
+    """Read one polygon: corners in the plane normal to <axis>, extruded over that axis' range (a single value is a flat
+    sheet). Corners are pairs of the other two axes in x, y, z order, e.g. [x, y] for axis z and [x, z] for axis y.
+    The last corner must repeat the first, so the user closes the polygon; it is dropped since CSXCAD closes it itself."""
+    name = get_text(element, "name", "polygon")
+    where = f"polygon '{name}'"
+    check_tags(element, ["name", "material", "axis", "points", "x", "y", "z"], where)
+    axis = get_text(element, "axis", where)
+    if axis not in AXES:
+        raise ConfigError(f"{where}: axis '{axis}' must be x, y or z")
+    plane_axes = [other for other in AXES if other != axis]
+    for plane_axis in plane_axes:
+        if element.find(plane_axis) is not None:
+            raise ConfigError(f"{where}: <{plane_axis}> is set by the corners, give only <{axis}>")
+    points = get_points(element, "points", where)
+    if points[0] != points[-1]:
+        raise ConfigError(f"{where}: the last corner must repeat the first one {points[0]}, so the polygon is closed")
+    polygon = {
+        "name": name,
+        "material": get_text(element, "material", where),
+        "shape": "polygon",
+        "axis": axis,
+        "points": points[:-1],
+    }
+    for index, plane_axis in enumerate(plane_axes):
+        values = [point[index] for point in polygon["points"]]
+        polygon[plane_axis] = [min(values), max(values)]
+    polygon[axis] = get_range(element, axis, where)
+    return polygon
 
 def read_port(element):
     """Read one lumped port: its resistance, the axis the current flows along, and its x / y / z range."""
@@ -192,11 +249,64 @@ def read_s_params_monitor(element):
     check_tags(element, ["port"], "s_params")
     return {"port": get_text(element, "port", "s_params")}
 
-def select_used_materials(boxes, materials):
-    """Keep only the materials the model's boxes actually use."""
+def read_gerber(element):
+    """Read the optional gerber export: the copper layers, the board outline and the production notes.
+    Returns None when the model has no <gerber>."""
+    if element is None:
+        return None
+    check_tags(element, ["layer", "outlines", "notes"], "gerber")
+    for tag in ("outlines", "notes"):
+        if len(element.findall(tag)) != 1:
+            raise ConfigError(f"gerber: needs exactly one <{tag}>")
+    gerber = {
+        "layers": [read_gerber_layer(layer_element) for layer_element in element.findall("layer")],
+        "outline": read_gerber_outline(element.find("outlines")),
+        "notes": read_gerber_notes(element.find("notes")),
+    }
+    return gerber
+
+def read_gerber_layer(element):
+    """Read one gerber layer: a name, a material, and the single z of the plane its flat shapes lie on."""
+    name = get_text(element, "name", "gerber layer")
+    where = f"gerber layer '{name}'"
+    check_tags(element, ["name", "z", "material"], where)
+    z_low, z_high = get_range(element, "z", where)
+    if z_low != z_high:
+        raise ConfigError(f"{where}: z must be a single value (the layer is a plane), got [{z_low:g}, {z_high:g}]")
+    layer = {
+        "name": name,
+        "z": z_low,
+        "material": get_text(element, "material", where),
+    }
+    return layer
+
+def read_gerber_outline(element):
+    """Read the board outline: an x and a y range, drawn as a rectangle."""
+    check_tags(element, ["x", "y"], "gerber outlines")
+    outline = {
+        "x": get_range(element, "x", "gerber outlines"),
+        "y": get_range(element, "y", "gerber outlines"),
+    }
+    return outline
+
+def read_gerber_notes(element):
+    """Read the production notes for the README; every tag is required, since the fab needs all of them."""
+    where = "gerber notes"
+    check_tags(element, ["substrate", "substrate_thickness", "metal", "metal_thickness", "description"], where)
+    notes = {
+        "substrate": get_text(element, "substrate", where),
+        "substrate_thickness": get_value(element, "substrate_thickness", where),
+        "metal": get_text(element, "metal", where),
+        "metal_thickness": get_value(element, "metal_thickness", where),
+        "description": get_text(element, "description", where),
+    }
+    return notes
+
+def select_used_materials(shapes, materials):
+    """Keep only the materials the model's shapes actually use."""
     used_materials = {}
-    for box in boxes:
-        used_materials[box["material"]] = materials[box["material"]]
+    for shape in shapes:
+        used_materials[shape["material"]] = materials[shape["material"]]
     return used_materials
 
 # =========================================
@@ -286,6 +396,20 @@ def get_range(element, tag, where):
         raise ConfigError(f"{where}: a range must be [low, high], got {text}")
     return [evaluate_expression(parts[0], where), evaluate_expression(parts[1], where)]
 
+def get_points(element, tag, where):
+    """Get a child tag as a list of corners written [[a1, b1], [a2, b2], ...]; each value may be an expression."""
+    text = get_text(element, tag, where)
+    where = f"{where} <{tag}>"
+    if not (text.startswith("[[") and text.endswith("]]")):
+        raise ConfigError(f"{where}: corners must be [[a1, b1], [a2, b2], ...], got {text}")
+    points = []
+    for pair in re.findall(r"\[([^\[\]]*)\]", text):
+        parts = pair.split(",")
+        if len(parts) != 2:
+            raise ConfigError(f"{where}: each corner must be [a, b], got [{pair.strip()}]")
+        points.append([evaluate_expression(parts[0], where), evaluate_expression(parts[1], where)])
+    return points
+
 def evaluate_expression(text, where):
     """Evaluate plain arithmetic like '1.6 + 0.035' by walking its syntax tree; unlike eval() it cannot run code."""
     try:
@@ -314,4 +438,4 @@ def calculate_node(node, text, where):
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
         value = calculate_node(node.operand, text, where)
         return -value if isinstance(node.op, ast.USub) else value
-    raise ConfigError(f"{where}: '{text.strip()}' may contain only numbers, defined parameter symbols and + - * / **")
+    raise ConfigError(f"{where}: '{text.strip()}' may contain only numbers, defined {parameters} and + - * / **")

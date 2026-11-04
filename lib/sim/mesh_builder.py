@@ -1,4 +1,4 @@
-# Builds the FDTD mesh inside the CSX grid: lines on every edge, a few forced lines in thin dielectrics, then smoothing.
+# Builds the FDTD mesh inside the CSX grid: lines on every edge and polygon corner, a few forced lines in thin dielectrics, then smoothing.
 
 # =========================================
 # Imports
@@ -16,7 +16,7 @@ from lib.support.defines import AXES, LIGHT_SPEED, MESH_GRADING_RATIO, MESH_SNAP
 def mesh_builder(csx, params):
     """Fill the CSX grid with mesh lines in mm: lines on every edge, then smoothed so no cell exceeds the max size."""
     max_cell_size = calculate_max_cell_size(params)
-    air_region = calculate_air_region(params["boxes"], params["mesh"]["air_margin"], params["frequencies"][0])
+    air_region = calculate_air_region(params["shapes"], params["mesh"]["air_margin"], params["frequencies"][0])
     grid = csx.GetGrid()
     grid.SetDeltaUnit(MM)
     for axis in AXES:
@@ -40,11 +40,17 @@ def calculate_max_cell_size(params):
     return shortest_wavelength / params["mesh"]["cells_per_wavelength"]
 
 def get_edge_lines(params, axis):
-    """Put a mesh line on both edges of every box, port and near field plane, so FDTD sees each object's exact size.
-    openEMS records a near field on the nearest mesh lines, so without them the plane would move (21.6 mm became 22.0)."""
+    """Put a mesh line on both edges of every shape, port and near field plane, and on every polygon corner, so FDTD
+    sees each object's exact size. openEMS records a near field on the nearest mesh lines, so without them the plane
+    would move (21.6 mm became 22.0)."""
     lines = []
-    for item in params["boxes"] + params["ports"]:
+    for item in params["shapes"] + params["ports"]:
         lines += item[axis]
+    for shape in params["shapes"]:
+        if shape["shape"] == "polygon" and shape["axis"] != axis:
+            plane_axes = [other for other in AXES if other != shape["axis"]]
+            corner_index = plane_axes.index(axis)
+            lines += [point[corner_index] for point in shape["points"]]
     for near_field in params["monitors"]["near_field"]:
         lines += [near_field[axis][0], near_field[axis][-1]]
     return lines
@@ -53,10 +59,10 @@ def create_dielectric_lines(params, axis, max_cell_size):
     """Force at least MIN_CELLS_PER_DIELECTRIC cells across a thin dielectric (like a substrate thickness),
     since smoothing alone would put just one cell there and miss the field inside it."""
     lines = []
-    for box in params["boxes"]:
-        if params["materials"][box["material"]]["type"] != "dielectric":
+    for shape in params["shapes"]:
+        if params["materials"][shape["material"]]["type"] != "dielectric":
             continue
-        low, high = box[axis]
+        low, high = shape[axis]
         if high - low < MIN_CELLS_PER_DIELECTRIC * max_cell_size:
             cell_size = (high - low) / MIN_CELLS_PER_DIELECTRIC
             for index in range(MIN_CELLS_PER_DIELECTRIC + 1):

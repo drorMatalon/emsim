@@ -43,7 +43,7 @@ AXES = ("x", "y", "z")
 # =========================================
 
 MAX_MODEL_SIZE_WAVELENGTHS = 10
-MIN_CELLS_PER_WAVELENGTH = 10
+MIN_CELLS_PER_WAVELENGTH = 8
 MAX_FAR_FIELD_POINTS = 100000
 MAX_NEAR_FIELD_POINTS = 100000
 
@@ -86,3 +86,12 @@ INCIDENT_POWER = 1.0
 FAR_FIELD_CUT_PHIS = [0, 90]
 BEAMWIDTH_LEVEL_DB = -3.0
 REFLECTION_BANDWIDTH_LEVEL_DB = -3.0
+
+# =========================================
+# Gerber extraction
+# =========================================
+
+GERBER_DIR_NAME = "gerber"
+GERBER_README_NAME = "README.md"
+GERBER_UNITS_PER_MM = 1e6
+GERBER_OUTLINE_WIDTH = 0.1

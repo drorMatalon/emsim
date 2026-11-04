@@ -34,18 +34,18 @@ def count_points(low, high, resolution):
     """Count the points create_points would make, without building the list (so a huge grid is cheap to check)."""
     return math.floor((high - low) / resolution + 1e-9) + 1
 
-def calculate_bounding_box(boxes):
-    """Find the smallest x / y / z ranges holding all boxes."""
+def calculate_bounding_box(shapes):
+    """Find the smallest x / y / z ranges holding all shapes."""
     bounding_box = {}
     for axis in AXES:
-        low = min(box[axis][0] for box in boxes)
-        high = max(box[axis][1] for box in boxes)
+        low = min(shape[axis][0] for shape in shapes)
+        high = max(shape[axis][1] for shape in shapes)
         bounding_box[axis] = [low, high]
     return bounding_box
 
-def calculate_air_region(boxes, air_margin, lowest_frequency):
+def calculate_air_region(shapes, air_margin, lowest_frequency):
     """Grow the bounding box by air_margin wavelengths at the lowest frequency, where the wavelength is longest."""
-    bounding_box = calculate_bounding_box(boxes)
+    bounding_box = calculate_bounding_box(shapes)
     longest_wavelength = LIGHT_SPEED / lowest_frequency / MM
     margin = air_margin * longest_wavelength
     air_region = {}

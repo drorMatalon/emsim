@@ -1,4 +1,4 @@
-# emsim - REV_3
+# emsim - REV_4
 
 Antenna simulation environment based on openEMS.
 You describe the antenna in `model.xml`; emsim builds it, simulates it, and saves the
@@ -14,9 +14,9 @@ Make a project folder holding a `model.xml` (start from [config_example/model.xm
 
 Then run from the emsim folder:
 ```powershell
-python emsin.py --root C:\path\to\project --view     # build the model and open viewer
-python emsin.py --root C:\path\to\project            # Run whats needed
-python emsin.py --root C:\path\to\project --force    # clear History, Sim, Outputs (model.xml kept), run everything
+python emsim.py --root C:\path\to\project --view     # build the model and open viewer
+python emsim.py --root C:\path\to\project            # Run whats needed
+python emsim.py --root C:\path\to\project --force    # clear History, Sim, Outputs (model.xml kept), run everything
 ```
 
 emsim remembers the last successful run abd performs only the requiered (Full sim, pre-proccessing, none) 
@@ -33,7 +33,7 @@ project/
 ## 3. model.xml rules
 
 **Units:** length in mm, frequency in GHz, resistance in Ohm.
-**Numbers** may be expressions: `1.6 + 20`, `-29.4/2 + 8.0`, `3.11/2` (only `+ - * / **` and parameter symbols).
+**Numbers** may be expressions: `1.6 + 20`, `-29.4/2 + 8.0`, `3.11/2` (only `+ - * / **` and `{parameters}`).
 **Ranges** are `[low, high]`; a single value `v` means `[v, v]` (a flat side).
 Unknown tags are errors, so a typo like `<mash>` is caught.
 
@@ -45,15 +45,15 @@ Unknown tags are errors, so a typo like `<mash>` is caught.
 </parameter>
 <parameter>
     <symbol> inset </symbol>
-    <value> L / 3 </value>
+    <value> {L} / 3 </value>
 </parameter>
 
-<y> [-L/2 + inset, L/2] </y>
+<y> [-{L}/2 + {inset}, {L}/2] </y>
 ```
 
 | Tag | Holds | Rules |
 |---|---|---|
-| `<parameter>` (optional, any number) | `symbol`, `value` | symbol: letters and `_` only (no numbers), defined once; value: a number or expression, may use other symbols; every whole-word match in the model is replaced, so don't reuse a box / port / material name as a symbol |
+| `<parameter>` (optional, any number) | `symbol`, `value` | symbol: letters, numbers and `_`, starts with a letter or `_`, defined once; used as `{symbol}` anywhere in the model; value: a number or expression, may use parameters defined above it; an undefined `{name}` is an error |
 | `<box>` (1 or more) | `name`, `material`, `x`, `y`, `z` | material from `materials\materials.xml`; a dielectric needs size on all axes; `copper` must be flat; boxes may not overlap, except boxes of the same material, or a conductor in / on a dielectric (the conductor wins) |
 | `<port>` (1 or more) | `name`, `resistance`, `direction`, `x`, `y`, `z` | lumped port; `direction` is `x` / `y` / `z` and needs length along it; all ports share one resistance |
 | `<frequency>` | `start`, `stop`, `points` | sweep start to stop, both included |

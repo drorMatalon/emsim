@@ -25,25 +25,30 @@ def post_processor(params, paths):
     line each; returns the saved file paths. The setup is rebuilt without running, since openEMS reads the result
     files through its port and nf2ff objects."""
     setup = create_simulation(params, params["ports"][0]["name"])
-    saved_files = run_s_parameters(setup, params, paths)
+    saved_files, s_matrix = run_s_param_matrix(setup, params, paths)
+    for s_params_monitor in params["monitors"]["s_params"]:
+        saved_files += run_s_param_monitor(setup, params, s_params_monitor, paths, s_matrix)
     for far_field_monitor in params["monitors"]["far_field"]:
         saved_files += run_far_field_monitor(setup, params, far_field_monitor, paths)
     for plane_index, near_field_monitor in enumerate(params["monitors"]["near_field"]):
         saved_files += run_near_field_monitor(setup, params, near_field_monitor, plane_index, paths)
     return saved_files
 
-def run_s_parameters(setup, params, paths):
-    """Save the S matrix as Touchstone, then plot S_ii and print its resonance and bandwidth for every s_params monitor."""
+def run_s_param_matrix(setup, params, paths):
+    """Calculate the S matrix of all ports and save it as Touchstone; returns the saved file and the matrix."""
     s_matrix = s_parameters(setup["ports"], params, paths)
     saved_files = [write_touchstone(s_matrix, params, paths)]
     print(f"{'S matrix':<9}: {saved_files[0].name}", flush = True)
-    for s_params_monitor in params["monitors"]["s_params"]:
-        port_name = s_params_monitor["port"]
-        saved_files.append(plot_reflection(s_matrix, params, port_name, paths))
-        reflection_db = calculate_reflection_db(s_matrix, params, port_name)
-        band = calculate_reflection_band(reflection_db, params["frequencies"])
-        print_reflection_summary(band, params, port_name)
-    return saved_files
+    return saved_files, s_matrix
+
+def run_s_param_monitor(setup, params, s_params_monitor, paths, s_matrix):
+    """Print the resonance and bandwidth of one port's S_ii and plot it; returns the saved files as a list,
+    like the other monitors, so post_processor can add them up."""
+    port_name = s_params_monitor["port"]
+    reflection_db = calculate_reflection_db(s_matrix, params, port_name)
+    band = calculate_reflection_band(reflection_db, params["frequencies"])
+    print_reflection_summary(band, params, port_name)
+    return [plot_reflection(s_matrix, params, port_name, paths)]
 
 def print_reflection_summary(band, params, port_name):
     """Print the resonance of one port, then its band under REFLECTION_BANDWIDTH_LEVEL_DB, or why there is none."""

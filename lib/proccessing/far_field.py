@@ -31,7 +31,7 @@ def far_field(nf2ff, params, far_field_monitor, field_scale, paths):
 
 def calculate_phase_center(params):
     """Use the model's center as the phase center, in meters; it only changes the phase of E, not its magnitude."""
-    bounding_box = calculate_bounding_box(params["boxes"])
+    bounding_box = calculate_bounding_box(params["shapes"])
     center = []
     for axis in AXES:
         center.append((bounding_box[axis][0] + bounding_box[axis][1]) / 2 * MM)

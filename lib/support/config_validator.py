@@ -37,76 +37,47 @@ def validate_materials(materials):
     return errors
 
 def validate_model(model, materials):
-    """Check every model rule; size and monitor checks need valid boxes and a valid band, so they run last."""
-    errors = validate_boxes(model["boxes"], materials)
+    """Check every model rule; size and monitor checks need valid shapes and a valid band, so they run last."""
+    errors = validate_shapes(model["shapes"], materials)
     errors += validate_ports(model["ports"])
     errors += validate_frequency(model["frequency"])
     errors += validate_mesh(model["mesh"])
     if errors:
         return errors
-    errors += validate_box_overlaps(model["boxes"], materials)
-    errors += validate_model_size(model["boxes"], model["frequency"])
+    errors += validate_model_size(model["shapes"], model["frequency"])
     errors += validate_monitors(model["monitors"], model)
     return errors
 
-def validate_boxes(boxes, materials):
-    """Check box names, ranges and that each box's material exists and fits its shape."""
-    if not boxes:
-        return ["model: needs at least one <box>"]
-    errors = validate_unique_names(boxes, "box")
-    for box in boxes:
-        where = f"box '{box['name']}'"
-        errors += validate_range_order(box, where)
-        errors += validate_box_material(box, materials, where)
+def validate_shapes(shapes, materials):
+    """Check shape names, ranges, polygon corners and that each shape's material exists and fits it."""
+    if not shapes:
+        return ["model: needs at least one <box> or <polygon>"]
+    errors = validate_unique_names(shapes, "shape")
+    for shape in shapes:
+        where = f"{shape['shape']} '{shape['name']}'"
+        errors += validate_range_order(shape, where)
+        if shape["shape"] == "polygon":
+            errors += validate_polygon_corners(shape, where)
+        errors += validate_shape_material(shape, materials, where)
     return errors
 
-def validate_box_material(box, materials, where):
-    """A dielectric needs volume, and a lossy metal is a conducting sheet model so its box must be flat."""
-    if box["material"] not in materials:
-        return [f"{where}: material '{box['material']}' is not in materials.xml"]
-    material_type = materials[box["material"]]["type"]
-    if material_type == "dielectric" and count_constant_axes(box) > 0:
-        return [f"{where}: a dielectric box needs a non-zero size on x, y and z"]
-    if material_type == "metal" and count_constant_axes(box) == 0:
-        return [f"{where}: '{box['material']}' is a conducting sheet, so the box must be flat (use PEC for a thick metal)"]
+def validate_polygon_corners(polygon, where):
+    """A polygon needs at least 3 corners; the closing corner, which repeats the first, is already dropped by the parser."""
+    if len(polygon["points"]) < 3:
+        return [f"{where}: needs at least 3 corners besides the closing one, got {len(polygon['points'])}"]
     return []
 
-def validate_box_overlaps(boxes, materials):
-    """Reject overlapping boxes, except boxes of the same material (the overlap is that material either way) and a
-    conductor inside or on a dielectric (the conductor wins there). Boxes that only touch, sharing a face or an edge,
-    do not overlap."""
-    errors = []
-    for first_index in range(len(boxes)):
-        for second_index in range(first_index + 1, len(boxes)):
-            first = boxes[first_index]
-            second = boxes[second_index]
-            first_is_dielectric = materials[first["material"]]["type"] == "dielectric"
-            second_is_dielectric = materials[second["material"]]["type"] == "dielectric"
-            is_same_material = first["material"] == second["material"]
-            is_conductor_on_dielectric = ((not first_is_dielectric and second_is_dielectric)
-                                          or (first_is_dielectric and not second_is_dielectric))
-            if is_same_material or is_conductor_on_dielectric:
-                continue
-            if are_boxes_overlapping(first, second):
-                errors.append(f"box '{first['name']}' overlaps box '{second['name']}'")
-    return errors
-
-def are_boxes_overlapping(first, second):
-    """Boxes overlap when their insides meet on every axis; a flat axis [a, a] meets a range only strictly inside it."""
-    for axis in AXES:
-        first_low, first_high = first[axis]
-        second_low, second_high = second[axis]
-        if first_low == first_high and second_low == second_high:
-            meets = first_low == second_low
-        elif first_low == first_high:
-            meets = second_low < first_low < second_high
-        elif second_low == second_high:
-            meets = first_low < second_low < first_high
-        else:
-            meets = max(first_low, second_low) < min(first_high, second_high)
-        if not meets:
-            return False
-    return True
+def validate_shape_material(shape, materials, where):
+    """A dielectric needs volume, and a lossy metal is a conducting sheet model so its shape must be flat."""
+    if shape["material"] not in materials:
+        return [f"{where}: material '{shape['material']}' is not in materials.xml"]
+    material_type = materials[shape["material"]]["type"]
+    if material_type == "dielectric" and count_constant_axes(shape) > 0:
+        return [f"{where}: a dielectric {shape['shape']} needs a non-zero size on x, y and z"]
+    if material_type == "metal" and count_constant_axes(shape) == 0:
+        return [f"{where}: '{shape['material']}' is a conducting sheet, so the {shape['shape']} must be flat "
+                f"(use PEC for a thick metal)"]
+    return []
 
 def validate_ports(ports):
     """Check port names, ranges and resistance, and that the port has length along its direction."""
@@ -147,9 +118,9 @@ def validate_mesh(mesh):
         errors.append("mesh: air_margin must be > 0")
     return errors
 
-def validate_model_size(boxes, frequency):
+def validate_model_size(shapes, frequency):
     """Reject models bigger than MAX_MODEL_SIZE_WAVELENGTHS at the highest frequency, usually a unit mistake."""
-    bounding_box = calculate_bounding_box(boxes)
+    bounding_box = calculate_bounding_box(shapes)
     shortest_wavelength = LIGHT_SPEED / frequency["stop"] / MM
     largest_size = max(high - low for low, high in bounding_box.values())
     size_in_wavelengths = largest_size / shortest_wavelength
@@ -163,7 +134,7 @@ def validate_monitors(monitors, model):
     errors = validate_unique_names(monitors["far_field"] + monitors["near_field"], "monitor")
     for far_field in monitors["far_field"]:
         errors += validate_far_field(far_field, model)
-    air_region = calculate_air_region(model["boxes"], model["mesh"]["air_margin"], model["frequency"]["start"])
+    air_region = calculate_air_region(model["shapes"], model["mesh"]["air_margin"], model["frequency"]["start"])
     for near_field in monitors["near_field"]:
         errors += validate_near_field(near_field, model, air_region)
     for s_params in monitors["s_params"]:
@@ -234,6 +205,61 @@ def validate_monitor_frequency(monitor, frequency, where):
     return [f"{where}: frequency {monitor['frequency'] / GHZ:g} GHz is not a sweep point, "
             f"the sweep points are [{sweep_text}] GHz"]
 
+def validate_gerber(gerber, shapes, materials):
+    """Check the gerber export: unique layer names and planes, each layer's own rules, the outline and the notes.
+    Called by gerber_config_parser only, so the <gerber> section is checked only for --extract."""
+    if not gerber["layers"]:
+        return ["gerber: needs at least one <layer>"]
+    errors = validate_unique_names(gerber["layers"], "gerber layer")
+    seen_heights = set()
+    for layer in gerber["layers"]:
+        if layer["z"] in seen_heights:
+            errors.append(f"gerber layer '{layer['name']}': z = {layer['z']:g} is already used by another layer")
+        seen_heights.add(layer["z"])
+        errors += validate_gerber_layer(layer, shapes, materials)
+    errors += validate_gerber_outline(gerber["outline"])
+    errors += validate_gerber_notes(gerber["notes"], materials)
+    return errors
+
+def validate_gerber_layer(layer, shapes, materials):
+    """A layer's material must be a conductor, and at least one flat shape of it must lie on the layer's plane,
+    since an empty layer is almost always a typo in z or material."""
+    where = f"gerber layer '{layer['name']}'"
+    if layer["material"] not in materials:
+        return [f"{where}: material '{layer['material']}' is not in materials.xml"]
+    if materials[layer["material"]]["type"] not in ["pec", "metal"]:
+        return [f"{where}: material '{layer['material']}' must be a metal or pec"]
+    for shape in shapes:
+        if shape["material"] == layer["material"] and shape["z"] == [layer["z"], layer["z"]]:
+            return []
+    return [f"{where}: no flat {layer['material']} shape lies at z = {layer['z']:g}"]
+
+def validate_gerber_outline(outline):
+    """The board outline needs a non-zero size on x and y."""
+    errors = []
+    for axis in ["x", "y"]:
+        low, high = outline[axis]
+        if low >= high:
+            errors.append(f"gerber outlines: {axis} [{low:g}, {high:g}] needs low < high")
+    return errors
+
+def validate_gerber_notes(notes, materials):
+    """The README names the substrate and metal, so both must be in materials.xml with the right type,
+    and both thicknesses must be positive."""
+    errors = []
+    if notes["substrate"] not in materials:
+        errors.append(f"gerber notes: substrate '{notes['substrate']}' is not in materials.xml")
+    elif materials[notes["substrate"]]["type"] != "dielectric":
+        errors.append(f"gerber notes: substrate '{notes['substrate']}' must be a dielectric")
+    if notes["metal"] not in materials:
+        errors.append(f"gerber notes: metal '{notes['metal']}' is not in materials.xml")
+    elif materials[notes["metal"]]["type"] not in ["pec", "metal"]:
+        errors.append(f"gerber notes: metal '{notes['metal']}' must be a metal or pec")
+    for tag in ["substrate_thickness", "metal_thickness"]:
+        if notes[tag] <= 0:
+            errors.append(f"gerber notes: {tag} must be > 0")
+    return errors
+
 def validate_unique_names(items, kind):
     """Report every name used by more than one item of the same kind."""
     errors = []
@@ -245,7 +271,7 @@ def validate_unique_names(items, kind):
     return errors
 
 def validate_range_order(item, where):
-    """Check low <= high on each axis of a box, port or near field."""
+    """Check low <= high on each axis of a shape, port or near field."""
     errors = []
     for axis in AXES:
         low, high = item[axis]

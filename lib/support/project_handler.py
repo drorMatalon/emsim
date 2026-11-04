@@ -65,7 +65,8 @@ def clear_generated_dirs(paths):
 
 def find_rerun_level(paths, params):
     """Compare params with the last successful run: returns "simulate", "post_process" or "up_to_date",
-    plus a short reason for the user. A missing or broken history file means we know nothing, so everything runs."""
+    plus a short reason for the user. A missing or broken history file means we know nothing, so everything runs.
+    A history saved at the "simulated" stage means the post-processing after it did not finish, so it runs again."""
     last_params = load_history(paths)
     if last_params is None:
         return "simulate", "no usable history"
@@ -75,18 +76,24 @@ def find_rerun_level(paths, params):
     changed_inputs = [key for key in current_inputs if current_inputs[key] != last_inputs[key]]
     if changed_inputs:
         return "simulate", f"{', '.join(changed_inputs)} changed"
+    if last_params.get("stage") == "simulated":
+        return "post_process", "last post-processing did not finish"
     if current_params["monitors"] != last_params["monitors"]:
         return "post_process", "monitors changed"
     return "up_to_date", "nothing changed"
 
 def load_history(paths):
-    """Read the params of the last successful run, or None when there is no usable history."""
+    """Read the params of the last successful run, or None when there is no usable history.
+    A history from before shapes replaced boxes has no "shapes" key, so it is not usable either."""
     if not paths["history_file"].is_file():
         return None
     try:
-        return json.loads(paths["history_file"].read_text(encoding = "utf-8"))
+        history = json.loads(paths["history_file"].read_text(encoding = "utf-8"))
     except json.JSONDecodeError:
         return None
+    if "shapes" not in history:
+        return None
+    return history
 
 def convert_to_json_types(params):
     """Pass params through JSON once, so it compares equal to what was loaded back (tuples become lists etc.)."""
@@ -102,7 +109,7 @@ def get_simulation_inputs(params):
             plane[axis] = [near_field[axis][0], near_field[axis][-1]]
         near_field_planes.append(plane)
     simulation_inputs = {
-        "boxes": params["boxes"],
+        "shapes": params["shapes"],
         "ports": params["ports"],
         "frequencies": params["frequencies"],
         "mesh": params["mesh"],
@@ -110,9 +117,11 @@ def get_simulation_inputs(params):
     }
     return simulation_inputs
 
-def save_history(paths, params):
-    """Save the params of a run that finished successfully; materials are left out since they are assumed constant."""
-    history = {}
+def save_history(paths, params, stage):
+    """Save the params with the stage reached: "simulated" right after the simulations end, "post_processed" when
+    everything finished. Saving after the simulations means a crashing monitor costs only a post-processing rerun.
+    Materials are left out since they are assumed constant."""
+    history = {"stage": stage}
     for key, value in params.items():
         if key != "materials":
             history[key] = value
