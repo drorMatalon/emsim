@@ -82,6 +82,7 @@
 
         <s_params>
             <port> p1 </port>
+            <port> p1 </port>
         </s_params>
 
         <far_field>

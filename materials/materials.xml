@@ -31,6 +31,16 @@
         <mu_r> 1.0 </mu_r>
     </material>
 
+    <!-- Thin film resistor sheet: 50 Ohm per square = 1 / (sigma * 35 um sheet thickness), so sigma = 1 / (50 * 35e-6). -->
+    <!-- A sheet L long (along the current) and W wide is R = 50 * L / W, e.g. 1.0 x 0.5 mm gives 100 Ohm. -->
+    <material>
+        <name> resistor_50_ohm_sq </name>
+        <type> metal </type>
+        <sigma> 571.43 </sigma>
+        <epsilon_r> 1.0 </epsilon_r>
+        <mu_r> 1.0 </mu_r>
+    </material>
+
     <material>
         <name> RO4350B </name>
         <type> dielectric </type>

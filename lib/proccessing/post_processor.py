@@ -10,8 +10,8 @@ from lib.proccessing.far_field import far_field
 from lib.proccessing.metrics import calculate_beamwidth, calculate_reflection_band, find_far_field_peak
 from lib.proccessing.near_field import near_field
 from lib.proccessing.outputs_writer import write_far_field_csv, write_near_field_csv, write_touchstone
-from lib.proccessing.plots import plot_far_field, plot_near_field, plot_reflection
-from lib.proccessing.s_parameters import calculate_reflection_db, s_parameters
+from lib.proccessing.plots import plot_far_field, plot_near_field, plot_reflection, plot_transmission
+from lib.proccessing.s_parameters import calculate_s_db, s_parameters
 from lib.sim.sim_engine import create_simulation
 from lib.support.defines import BEAMWIDTH_LEVEL_DB, FAR_FIELD_CUT_PHIS, GHZ, INCIDENT_POWER, MHZ
 from lib.support.defines import REFLECTION_BANDWIDTH_LEVEL_DB
@@ -42,13 +42,34 @@ def run_s_param_matrix(setup, params, paths):
     return saved_files, s_matrix
 
 def run_s_param_monitor(setup, params, s_params_monitor, paths, s_matrix):
-    """Print the resonance and bandwidth of one port's S_ii and plot it; returns the saved files as a list,
-    like the other monitors, so post_processor can add them up."""
-    port_name = s_params_monitor["port"]
-    reflection_db = calculate_reflection_db(s_matrix, params, port_name)
+    """Plot one S_ij monitor and print its summary: the same port twice is a reflection (resonance and bandwidth),
+    two ports are a transmission (peak and dip). Returns the saved files as a list, like the other monitors."""
+    port_i = s_params_monitor["port_i"]
+    port_j = s_params_monitor["port_j"]
+    if port_i == port_j:
+        return run_reflection_monitor(s_matrix, params, port_i, paths)
+    return run_transmission_monitor(s_matrix, params, port_i, port_j, paths)
+
+def run_reflection_monitor(s_matrix, params, port_name, paths):
+    """Print the resonance and bandwidth of one port's S_ii and plot it in dB and on a Smith chart."""
+    reflection_db = calculate_s_db(s_matrix, params, port_name, port_name)
     band = calculate_reflection_band(reflection_db, params["frequencies"])
     print_reflection_summary(band, params, port_name)
     return [plot_reflection(s_matrix, params, port_name, paths)]
+
+def run_transmission_monitor(s_matrix, params, port_i, port_j, paths):
+    """Print where |S_ij| peaks and dips over the sweep (insertion loss of a through path, isolation of a blocked
+    one) and plot it in dB."""
+    frequencies = params["frequencies"]
+    transmission_db = calculate_s_db(s_matrix, params, port_i, port_j)
+    peak_index = int(np.argmax(transmission_db))
+    dip_index = int(np.argmin(transmission_db))
+    port_names = [port["name"] for port in params["ports"]]
+    s_name = f"S{port_names.index(port_i) + 1}{port_names.index(port_j) + 1}"
+    print(f"{port_j + '->' + port_i:<9}: {s_name} peak {transmission_db[peak_index]:.2f} dB at "
+          f"{frequencies[peak_index] / GHZ:.3f} GHz, dip {transmission_db[dip_index]:.2f} dB at "
+          f"{frequencies[dip_index] / GHZ:.3f} GHz", flush = True)
+    return [plot_transmission(s_matrix, params, port_i, port_j, paths)]
 
 def print_reflection_summary(band, params, port_name):
     """Print the resonance of one port, then its band under REFLECTION_BANDWIDTH_LEVEL_DB, or why there is none."""

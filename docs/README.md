@@ -1,4 +1,4 @@
-# emsim - REV_4
+# emsim - REV_5
 
 Antenna simulation environment based on openEMS.
 You describe the antenna in `model.xml`; emsim builds it, simulates it, and saves the
@@ -55,14 +55,26 @@ Unknown tags are errors, so a typo like `<mash>` is caught.
 |---|---|---|
 | `<parameter>` (optional, any number) | `symbol`, `value` | symbol: letters, numbers and `_`, starts with a letter or `_`, defined once; used as `{symbol}` anywhere in the model; value: a number or expression, may use parameters defined above it; an undefined `{name}` is an error |
 | `<box>` (1 or more) | `name`, `material`, `x`, `y`, `z` | material from `materials\materials.xml`; a dielectric needs size on all axes; `copper` must be flat; boxes may not overlap, except boxes of the same material, or a conductor in / on a dielectric (the conductor wins) |
+| `<polygon>` (any number) | `name`, `material`, `axis`, `points`, and the `axis` range | `points` are the corners in the plane normal to `axis` (`[x, y]` for `z`, `[x, z]` for `y`, `[y, z]` for `x`); at least 3 corners, and the last repeats the first; the `axis` range is a single value for a flat sheet; same material and overlap rules as a box; every corner adds a mesh line, so keep corners few |
 | `<port>` (1 or more) | `name`, `resistance`, `direction`, `x`, `y`, `z` | lumped port; `direction` is `x` / `y` / `z` and needs length along it; all ports share one resistance |
 | `<frequency>` | `start`, `stop`, `points` | sweep start to stop, both included |
 | `<mesh>` (optional) | `cells_per_wavelength` (20), `air_margin` (0.25) | at least 10 cells per wavelength; air margin in wavelengths at `start` |
 | `<monitors>` (optional) | the monitors below | |
 
+A polygon, here a copper triangle on top of a 1.6 mm board:
+```xml
+<polygon>
+    <name> flare </name>
+    <material> copper </material>
+    <axis> z </axis>
+    <points> [[0, 0], [10, 0], [0, 20], [0, 0]] </points>
+    <z> 1.6 </z>
+</polygon>
+```
+
 | Monitor | Holds | Gives |
 |---|---|---|
-| `<s_params>` | `port` | S_ii over frequency plot (the S matrix of all ports is always saved) |
+| `<s_params>` | `port`, `port` | exactly 2 ports in S_ij order (first = i receiving, second = j excited): \|S_ij\| over frequency; the same port twice gives S_ii in dB + Smith chart. The S matrix of all ports is always saved |
 | `<far_field>` | `name`, `port`, `frequency`, `resolution` [deg] | directivity polar cuts + CSV of E_theta, E_phi |
 | `<near_field>` | `name`, `port`, `frequency`, `x`, `y`, `z`, `resolution` [mm] | \|E\| heatmaps + CSV of Ex, Ey, Ez |
 

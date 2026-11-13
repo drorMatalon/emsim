@@ -1,4 +1,5 @@
-# Plots the post-processing results into Outputs/ as PNG files: S_ii (dB + Smith chart), far field cuts, near field heatmaps.
+# Plots the post-processing results into Outputs/ as PNG files: S_ii (dB + Smith chart), S_ij (dB), far field cuts,
+# near field heatmaps.
 
 # =========================================
 # Imports
@@ -10,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from lib.proccessing.far_field import get_far_field_cut
-from lib.proccessing.s_parameters import calculate_reflection_db
+from lib.proccessing.s_parameters import calculate_s_db
 from lib.support.defines import AXES, FAR_FIELD_CUT_PHIS, GHZ
 
 # =========================================
@@ -23,7 +24,7 @@ def plot_reflection(s_matrix, params, port_name, paths):
     port_index = [port["name"] for port in params["ports"]].index(port_name)
     frequencies_ghz = np.array(params["frequencies"]) / GHZ
     reflection = s_matrix[port_index, port_index]
-    reflection_db = calculate_reflection_db(s_matrix, params, port_name)
+    reflection_db = calculate_s_db(s_matrix, params, port_name, port_name)
     notch_index = np.argmin(reflection_db)
     figure, (db_axes, smith_axes) = plt.subplots(1, 2, figsize = (12, 5))
     db_axes.plot(frequencies_ghz, reflection_db, marker = ".")
@@ -43,7 +44,31 @@ def plot_reflection(s_matrix, params, port_name, paths):
     smith_axes.annotate(f"{frequencies_ghz[notch_index]:.3g} GHz\nZ = {notch_impedance.real:.1f} {notch_impedance.imag:+.1f}j Ohm",
                         (reflection.real[notch_index], reflection.imag[notch_index]), textcoords = "offset points", xytext = (8, -4))
     figure.suptitle(f"Reflection at port {port_name}")
-    return save_figure(figure, paths["outputs"] / f"s_params_{port_name}.png")
+    return save_figure(figure, paths["outputs"] / f"s_params_{port_name}_{port_name}.png")
+
+def plot_transmission(s_matrix, params, port_i, port_j, paths):
+    """Plot |S_ij| in dB over frequency, the wave reaching port_i when port_j is excited. Both the peak (insertion
+    loss of a through path) and the dip (best isolation of a blocked path) are marked, so one plot fits both uses."""
+    port_names = [port["name"] for port in params["ports"]]
+    i = port_names.index(port_i)
+    j = port_names.index(port_j)
+    frequencies_ghz = np.array(params["frequencies"]) / GHZ
+    transmission_db = calculate_s_db(s_matrix, params, port_i, port_j)
+    peak_index = np.argmax(transmission_db)
+    dip_index = np.argmin(transmission_db)
+    figure, axes = plt.subplots(figsize = (7, 5))
+    axes.plot(frequencies_ghz, transmission_db, marker = ".")
+    axes.plot(frequencies_ghz[peak_index], transmission_db[peak_index], "r^")
+    axes.annotate(f"{frequencies_ghz[peak_index]:.3g} GHz, {transmission_db[peak_index]:.2f} dB",
+                  (frequencies_ghz[peak_index], transmission_db[peak_index]), textcoords = "offset points", xytext = (8, 4))
+    axes.plot(frequencies_ghz[dip_index], transmission_db[dip_index], "rv")
+    axes.annotate(f"{frequencies_ghz[dip_index]:.3g} GHz, {transmission_db[dip_index]:.2f} dB",
+                  (frequencies_ghz[dip_index], transmission_db[dip_index]), textcoords = "offset points", xytext = (8, -4))
+    axes.set_xlabel("Frequency [GHz]")
+    axes.set_ylabel(f"|S{i + 1}{j + 1}| [dB]")
+    axes.grid(True)
+    figure.suptitle(f"Transmission from port {port_j} to port {port_i}")
+    return save_figure(figure, paths["outputs"] / f"s_params_{port_i}_{port_j}.png")
 
 def draw_smith_grid(axes):
     """Draw a Smith chart grid: lines of constant normalized resistance r and reactance x, each mapped to the

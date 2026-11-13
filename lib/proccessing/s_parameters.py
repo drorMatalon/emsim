@@ -30,7 +30,10 @@ def calculate_port_waves(ports, sim_path, frequencies):
     for port in ports:
         port.CalcPort(str(sim_path), frequencies)
 
-def calculate_reflection_db(s_matrix, params, port_name):
-    """|S_ii| in dB over the sweep for one port; its minimum is the resonance notch."""
-    port_index = [port["name"] for port in params["ports"]].index(port_name)
-    return 20 * np.log10(np.abs(s_matrix[port_index, port_index]))
+def calculate_s_db(s_matrix, params, port_i, port_j):
+    """|S_ij| in dB over the sweep: the wave leaving port_i when port_j is excited. With port_i = port_j it is the
+    reflection S_ii, whose minimum is the resonance notch."""
+    port_names = [port["name"] for port in params["ports"]]
+    i = port_names.index(port_i)
+    j = port_names.index(port_j)
+    return 20 * np.log10(np.abs(s_matrix[i, j]))

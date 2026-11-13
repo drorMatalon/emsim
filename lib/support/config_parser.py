@@ -245,9 +245,22 @@ def read_near_field_monitor(element):
     return near_field
 
 def read_s_params_monitor(element):
-    """Read an S-parameter monitor: the port whose S_ii is plotted over frequency."""
+    """Read an S-parameter monitor: exactly two <port> tags, in S_ij order, the first receiving (i) and the second
+    excited (j); the same port twice gives the reflection S_ii."""
     check_tags(element, ["port"], "s_params")
-    return {"port": get_text(element, "port", "s_params")}
+    port_elements = element.findall("port")
+    if len(port_elements) != 2:
+        raise ConfigError(f"s_params: needs exactly 2 <port> tags (i then j of S_ij), got {len(port_elements)}")
+    port_names = []
+    for port_element in port_elements:
+        if port_element.text is None or not port_element.text.strip():
+            raise ConfigError("s_params: empty <port>")
+        port_names.append(port_element.text.strip())
+    s_params = {
+        "port_i": port_names[0],
+        "port_j": port_names[1],
+    }
+    return s_params
 
 def read_gerber(element):
     """Read the optional gerber export: the copper layers, the board outline and the production notes.

@@ -138,7 +138,14 @@ def validate_monitors(monitors, model):
     for near_field in monitors["near_field"]:
         errors += validate_near_field(near_field, model, air_region)
     for s_params in monitors["s_params"]:
-        errors += validate_monitor_port(s_params, model["ports"], "s_params")
+        errors += validate_s_params(s_params, model["ports"])
+    return errors
+
+def validate_s_params(s_params, ports):
+    """Check both ports of an S_ij monitor are ports of the model."""
+    where = f"s_params ({s_params['port_i']}, {s_params['port_j']})"
+    errors = validate_monitor_port({"port": s_params["port_i"]}, ports, where)
+    errors += validate_monitor_port({"port": s_params["port_j"]}, ports, where)
     return errors
 
 def validate_far_field(far_field, model):
