@@ -59,13 +59,13 @@ def get_action(arguments):
     return None
 
 def open_gui(root):
-    """Open the GUI, with root loaded when given. PySide6 is imported only here, so headless runs do not need it."""
+    """Open the GUI, with root loaded when given. PyQt6 is imported only here, so headless runs do not need it."""
     try:
         from lib.app.main_window import main_window
     except ModuleNotFoundError as error:
-        if not error.name.startswith("PySide6"):
+        if not error.name.startswith("PyQt6"):
             raise
-        print("Error: the GUI needs PySide6 (python -m pip install PySide6).")
+        print("Error: the GUI needs PyQt6 (python -m pip install PyQt6).")
         print("Headless use: python emsim.py --root <project> --run | --force | --view | --extract")
         return EXIT_MODEL_ERROR
     return main_window(root)

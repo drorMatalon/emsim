@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, pyqtSignal
 
 from lib.support.defines import EMSIM_DIR, EMSIM_SCRIPT_PATH, END_CRITERIA, EXIT_STOPPED, HISTORY_DIR_NAME
 from lib.support.defines import LOG_TAIL_BYTES, OPENEMS_LOG_NAME, PROGRESS_POLL_MS
@@ -24,9 +24,9 @@ class ProcessRunner(QObject):
     """Runs "emsim.py --root <project> --<action>" as a child process, the same command a human or an LLM types,
     so the GUI never runs openEMS itself: the window stays responsive and Stop is a clean kill."""
 
-    output_received = Signal(str)
-    progress_changed = Signal(str, float)
-    finished = Signal(str, int)
+    output_received = pyqtSignal(str)
+    progress_changed = pyqtSignal(str, float)
+    finished = pyqtSignal(str, int)
 
     def __init__(self):
         """Create the process (stdout and stderr merged, like the terminal shows them) and the log polling timer."""
