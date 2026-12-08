@@ -118,7 +118,10 @@ def print_reflection_summary(band, params, port_name):
     print(f"{'':<11}{level_text}: {band_text}", flush = True)
 
 def run_far_field_monitor(setup, params, far_field_monitor, paths):
-    """Calculate one far field monitor normalized to INCIDENT_POWER, save it as CSV and polar cuts, print its peak."""
+    """Calculate one far field monitor normalized to INCIDENT_POWER, save it as CSV and polar cuts, print its peak.
+    The NF2FF transform can take a minute on a large model, so a line is printed first to show it is working."""
+    print(f"{far_field_monitor['name']:<9}: calculating far field at {far_field_monitor['frequency'] / GHZ:g} GHz ...",
+          flush = True)
     field_scale = calculate_field_scale(setup["ports"], params, far_field_monitor, paths)
     far_field_result = far_field(setup["nf2ff"], params, far_field_monitor, field_scale, paths)
     saved_files = [

@@ -14,7 +14,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, pyqtSignal
 
 from lib.support.defines import EMSIM_DIR, EMSIM_SCRIPT_PATH, END_CRITERIA, EXIT_STOPPED, HISTORY_DIR_NAME
-from lib.support.defines import LOG_TAIL_BYTES, OPENEMS_LOG_NAME, PROGRESS_POLL_MS
+from lib.support.defines import LOG_ACTIVE_SECONDS, LOG_TAIL_BYTES, OPENEMS_LOG_NAME, PROGRESS_POLL_MS
 
 # =========================================
 # Classes and functions
@@ -82,29 +82,35 @@ class ProcessRunner(QObject):
         self.finished.emit(self.action, exit_code)
 
     def read_openems_progress(self):
-        """Report the last timestep line of the openEMS log written during this run. openEMS stops when the energy
-        has fallen to END_CRITERIA, so energy_db / end_db is roughly the fraction done (it does not fall evenly)."""
-        log_path = find_current_log(self.history_dir, self.start_time)
-        if log_path is None:
-            return
-        line = read_last_timestep_line(log_path)
-        if line is None:
-            return
-        step_match = re.search(r"Timestep:\s*(\d+)", line)
-        energy_match = re.search(r"\((-?[\d.]+)dB\)", line)
+        """Report every second that the action is alive, with its elapsed time. While openEMS runs, add its last
+        timestep line: openEMS stops when the energy has fallen to END_CRITERIA, so energy_db / end_db is roughly the
+        fraction done (it does not fall evenly). Otherwise the fraction is -1, which the window shows as a busy bar."""
+        elapsed = int(time.time() - self.start_time)
+        text = f"--{self.action} running, {elapsed // 60}:{elapsed % 60:02d} elapsed"
+        log_path = find_active_log(self.history_dir)
+        line = None
+        if log_path is not None:
+            line = read_last_timestep_line(log_path)
+        step_match = None
+        energy_match = None
+        if line is not None:
+            step_match = re.search(r"Timestep:\s*(\d+)", line)
+            energy_match = re.search(r"\((-?[\d.]+)dB\)", line)
         if step_match is None or energy_match is None:
+            self.progress_changed.emit(text, -1.0)
             return
         energy_db = float(energy_match.group(1))
         end_db = 10 * math.log10(END_CRITERIA)
         port_name = log_path.stem[len(OPENEMS_LOG_NAME) + 1:]
-        text = f"openEMS {port_name}: step {step_match.group(1)}, energy {energy_db:.1f} dB (stops at {end_db:.0f} dB)"
+        text += f" | openEMS {port_name}: step {step_match.group(1)}, energy {energy_db:.1f} dB (stops at {end_db:.0f} dB)"
         self.progress_changed.emit(text, min(max(energy_db / end_db, 0.0), 1.0))
 
-def find_current_log(history_dir, start_time):
-    """The openEMS log being written now: the newest openems_<port>.log changed since the action started, or None."""
+def find_active_log(history_dir):
+    """The openEMS log being written now: the newest openems_<port>.log written in the last LOG_ACTIVE_SECONDS
+    (openEMS adds a line every few seconds), or None when no simulation is running, e.g. during post-processing."""
     logs = []
     for log_path in history_dir.glob(f"{OPENEMS_LOG_NAME}_*.log"):
-        if log_path.stat().st_mtime >= start_time:
+        if time.time() - log_path.stat().st_mtime < LOG_ACTIVE_SECONDS:
             logs.append(log_path)
     if not logs:
         return None

@@ -18,7 +18,8 @@ python emsim.py                                # open the GUI, then Load a proje
 python emsim.py --root C:\path\to\project      # open the GUI with the project loaded
 ```
 The path line on top loads a project (empty path: pick a folder; recent projects in the drop-down).
-On the left: View geometry, Run sim, Extract gerbers, View results, Stop. On the right: the Console
+On the left: View geometry, Run sim, Extract gerbers, View results, Clear (empties History, Sim and
+Outputs without running, like `--force` minus the run), Stop. On the right: the Console
 (the run output, as in the terminal) and Results (summary + plots). model.xml is edited outside the GUI;
 it is read again before every action, so the latest edit is what runs.
 

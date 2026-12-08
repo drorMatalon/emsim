@@ -18,7 +18,7 @@ from lib.app.project_loader import find_results, project_loader
 from lib.app.results_view import ResultsView
 from lib.support.defines import COMMAND_COLOR, DONE_COLOR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
 from lib.support.defines import RECENT_PROJECTS_COUNT
-from lib.support.project_handler import ProjectError
+from lib.support.project_handler import ProjectError, clear_generated_dirs
 
 # =========================================
 # Entry
@@ -102,13 +102,17 @@ class MainWindow(QMainWindow):
         self.results_button = QPushButton("View results")
         self.results_button.setToolTip("Show the summary and the plots in Outputs/")
         self.results_button.clicked.connect(self.view_results)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setToolTip("Empty History, Sim and Outputs (model.xml is kept), without running")
+        self.clear_button.clicked.connect(self.clear_project)
         self.stop_button = QPushButton("Stop")
         self.stop_button.setToolTip("Kill the running action")
         self.stop_button.clicked.connect(self.runner.stop)
         layout = QVBoxLayout()
         layout.addWidget(self.info_label)
         layout.addSpacing(12)
-        for button in [self.view_button, self.run_button, self.extract_button, self.results_button, self.stop_button]:
+        for button in [self.view_button, self.run_button, self.extract_button, self.results_button, self.clear_button,
+                       self.stop_button]:
             button.setMinimumHeight(34)
             layout.addWidget(button)
         layout.addStretch(1)
@@ -244,6 +248,7 @@ class MainWindow(QMainWindow):
         self.extract_button.setEnabled(valid and not running)
         self.extract_button.setToolTip(GERBER_TOOLTIPS[gerber])
         self.results_button.setEnabled(loaded and not running)
+        self.clear_button.setEnabled(loaded and not running)
         self.stop_button.setEnabled(running)
 
     # =========================================
@@ -286,6 +291,25 @@ class MainWindow(QMainWindow):
             return
         self.start_action("extract")
 
+    def clear_project(self):
+        """Empty History, Sim and Outputs after a confirmation, like --force does before its run, but without running:
+        in the GUI clearing and running are separate steps. It takes a moment, so it runs here, not as a child process.
+        A file held open by another program (e.g. a plot in a viewer) stops it with the reason in the console."""
+        answer = QMessageBox.question(self, "Clear", "Delete everything in History, Sim and Outputs?\n\n"
+                                      "model.xml is kept; the next Run sim simulates everything again.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        root = self.project["paths"]["root"]
+        self.tabs.setCurrentWidget(self.console_tab)
+        try:
+            clear_generated_dirs(self.project["paths"])
+            self.write_console("Cleared History, Sim and Outputs (model.xml kept)\n", DONE_COLOR)
+        except ProjectError as error:
+            self.write_console(f"Error: {error}\n", ERROR_COLOR)
+        self.read_project(root)
+        if self.project is not None:
+            self.results_view.show_results(find_results(self.project["paths"]))
+
     def view_results(self):
         """Show the saved summary and plots in the Results tab. With nothing saved yet the request is refused, with
         the reason in the console; results from before a model.xml change are shown, with a warning."""
@@ -301,11 +325,13 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.results_view)
 
     def start_action(self, action):
-        """Print the command, as it would be typed in a terminal, then run it and show its output in the console."""
+        """Print the command, as it would be typed in a terminal, then run it and show its output in the console.
+        The progress row shows from the start, so a long silent step never looks like a frozen window."""
         root = self.project["paths"]["root"]
         self.tabs.setCurrentWidget(self.console_tab)
         self.write_console(f"\n> python emsim.py --root {root} --{action}\n", COMMAND_COLOR)
         self.runner.start(root, action)
+        self.show_progress(f"--{action} running, 0:00 elapsed", -1.0)
         self.update_buttons()
 
     def handle_finished(self, action, exit_code):
@@ -351,13 +377,18 @@ class MainWindow(QMainWindow):
         self.console.ensureCursorVisible()
 
     def show_progress(self, text, fraction):
-        """Show the openEMS timestep line and the progress bar under the console."""
+        """Show the elapsed time (and the openEMS timestep line during a simulation) under the console, with the
+        openEMS progress bar, or a moving busy bar when there is no fraction (fraction < 0), e.g. in post-processing."""
         self.progress_label.setText(text)
-        self.progress_bar.setValue(int(fraction * 100))
+        if fraction < 0:
+            self.progress_bar.setRange(0, 0)
+        else:
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(int(fraction * 100))
         self.progress_label.show()
         self.progress_bar.show()
 
     def hide_progress(self):
-        """Hide the progress row when no simulation is running."""
+        """Hide the progress row when no action is running."""
         self.progress_label.hide()
         self.progress_bar.hide()
