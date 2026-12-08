@@ -79,23 +79,10 @@ class ResultsView(QWidget):
         self.scale_image()
 
 def create_summary_text(summary):
-    """Write summary.json as plain lines, one block per monitor: its name, then one "key : value" line per number."""
+    """Write summary.json as plain lines, one per monitor: its kind, then each field as "key value"."""
     lines = []
-    for section, monitor_summaries in summary.items():
-        for monitor_summary in monitor_summaries:
-            lines.append(f"{section}: {monitor_summary['name']}")
-            for key, value in monitor_summary.items():
-                if key != "name":
-                    lines.append(f"    {key:<16}: {format_summary_value(value)}")
-            lines.append("")
+    for kind, monitors in summary.items():
+        for monitor in monitors:
+            fields = [f"{key} {value}" for key, value in monitor.items()]
+            lines.append(f"{kind:<11}: {', '.join(fields)}")
     return "\n".join(lines)
-
-def format_summary_value(value):
-    """Write one summary value short: numbers to 4 digits, None as "none", and a group (beamwidth per cut) on one line."""
-    if value is None:
-        return "none"
-    if isinstance(value, dict):
-        return ", ".join(f"{key} {format_summary_value(item)}" for key, item in value.items())
-    if isinstance(value, float):
-        return f"{value:.4g}"
-    return str(value)

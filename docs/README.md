@@ -1,4 +1,5 @@
-# emsim - REV_7
+# emsim - REV_10
+Developed by Dror Matalon
 
 Antenna simulation environment based on openEMS.
 You describe the antenna in `model.xml`; emsim builds it, simulates it, and saves the
@@ -12,18 +13,36 @@ Follow [INSTALL.md](INSTALL.md): Python, openEMS, the Python packages, and a che
 
 Make a project folder holding a `model.xml` (start from one of [config_example/](config_example/)).
 
-**GUI** (no action flag):
+**GUI interface**:
 ```powershell
 python emsim.py                                # open the GUI, then Load a project
 python emsim.py --root C:\path\to\project      # open the GUI with the project loaded
 ```
-The path line on top loads a project (empty path: pick a folder; recent projects in the drop-down).
-On the left: View geometry, Run sim, Extract gerbers, View results, Clear (empties History, Sim and
-Outputs without running, like `--force` minus the run), Stop. On the right: the Console
-(the run output, as in the terminal) and Results (summary + plots). model.xml is edited outside the GUI;
-it is read again before every action, so the latest edit is what runs.
+- **Path line** (top): type or paste the project folder and press Load (empty path: pick a folder).
+  The last 10 projects are in the drop-down, kept in the registry under `HKCU\Software\emsim\emsim`.
+- **Left**: the project info (model size, what the next run will do), then the buttons:
 
-**Headless** (one action flag, for scripts and LLMs; never asks anything):
+| Button | Does |
+|---|---|
+| Edit model | opens model.xml in VS Code, Notepad++ or Notepad (the first one found); works even when the model has errors |
+| View geometry | `--view`: opens the model in AppCSXCAD |
+| Run sim | `--run`; when the results are up to date it asks, and Yes runs `--force` |
+| Extract gerbers | `--extract`; refused, with the reason in the console, when model.xml has no valid `<gerber>` |
+| View results | summary + plots in the Results tab; refused, with the reason in the console, before any run |
+| Clear | empties History, Sim and Outputs (model.xml kept) without running; asks first |
+| Stop | kills the running action; the next run redoes what was cut short |
+
+- **Right**: the Console (the run output, as in the terminal; errors in red) and Results (summary.json + the
+  PNG plots).
+- **Bottom**: while an action runs, the elapsed time, plus the openEMS step and energy during a simulation;
+  the logo in the corner.
+
+model.xml is edited outside the GUI (Edit model). Saving it refreshes the project card at once, model errors
+included, and it is read again before every action, so the latest edit is what runs.
+Every button runs the same headless command below as a child process, so the GUI and the terminal give the
+same results.
+
+**CLI interface**:
 ```powershell
 python emsim.py --root C:\path\to\project --view      # build the model and open AppCSXCAD
 python emsim.py --root C:\path\to\project --run       # run what's needed
@@ -39,11 +58,11 @@ The project folder after a run:
 ```
 project/
 ├── model.xml        your model
-├── Outputs/         results: <project>.sNp, plots (.png), monitor data (.csv), summary.json
+├── Outputs/         results: <project>.sNp, plots (.png), monitor data (.csv), summary.json, gerber/
 ├── Sim/             raw openEMS data, one folder per excited port
 └── History/         model_history.json (what ran last) and openems_<port>.log
 ```
-`summary.json` holds the numbers the run prints (resonance, bandwidth, directivity, beamwidth, max |E|).
+`summary.json` lists the monitors that were saved: name, port(s) and frequency.
 
 ## 3. model.xml rules
 
@@ -74,8 +93,9 @@ Unknown tags are errors, so a typo like `<mash>` is caught.
 | `<port>` (1 or more) | `name`, `resistance`, `direction`, `excite` (yes), `x`, `y`, `z` | lumped port; `direction` is `x` / `y` / `z` and needs length along it; all ports share one resistance; each port with `excite` yes gets its own run (a column of S), a port with `no` is only terminated and records, its S column is NaN and no monitor may excite it (use it when symmetry gives that column from another run) |
 | `<impedance>` (any number) | `name`, `resistance`, `reactance` (0), `frequency` (sweep center), `from`, `to`, `width` | lumped R + jX [Ohm] between two points `[x, y, z]` that differ on exactly one axis (the current direction); X > 0 becomes a series L, X < 0 a series C, both exact at `frequency` [GHz]; along x / y it is a flat sheet `width` wide, along z (e.g. down to ground) a `width` x `width` column; not exported to the gerbers |
 | `<frequency>` | `start`, `stop`, `points` | sweep start to stop, both included |
-| `<mesh>` (optional) | `cells_per_wavelength` (20), `air_margin` (0.25) | at least 10 cells per wavelength; air margin in wavelengths at `start` |
+| `<mesh>` (optional) | `cells_per_wavelength` (20), `air_margin` (0.25) | at least 8 cells per wavelength (at the highest frequency, in the densest dielectric); air margin in wavelengths at `start` |
 | `<monitors>` (optional) | the monitors below | |
+| `<gerber>` (optional) | `layer` (1 or more), `outlines`, `notes` | read only by `--extract` / Extract gerbers, see below |
 
 A polygon, here a copper triangle on top of a 1.6 mm board:
 ```xml
@@ -112,9 +132,39 @@ Monitor rules: the port must exist, the frequency must be a sweep point, a near 
 (exactly one constant axis) inside the air region, and the grid sizes are limited.
 Fields are normalized to 1 W incident power at the excited port.
 
+**Gerber export** (`<gerber>`): one Gerber X2 file per copper layer, the board outline, and a production
+README, written into `Outputs\gerber\` as `<project>-<layer>.gbr`, `<project>-outline.gbr` and `README.md`.
+
+| Tag | Holds | Rules |
+|---|---|---|
+| `<layer>` (1 or more) | `name`, `z`, `material` | `z` is a single value (the layer plane), one layer per z; the material is a metal or PEC, and at least one flat shape of it lies at that z; a metal shape in no layer gives a warning |
+| `<outlines>` (exactly 1) | `x`, `y` | the board rectangle, `[low, high]` on each axis |
+| `<notes>` (exactly 1) | `substrate`, `substrate_thickness`, `metal`, `metal_thickness`, `description` | written into the production README; the substrate is a dielectric and the metal a metal or PEC from materials.xml; thicknesses in mm, > 0 |
+
+```xml
+<gerber>
+    <layer>
+        <name> top </name>
+        <z> 1.6 </z>
+        <material> copper </material>
+    </layer>
+    <outlines>
+        <x> [-40, 40] </x>
+        <y> [0, 175] </y>
+    </outlines>
+    <notes>
+        <substrate> FR4 </substrate>
+        <substrate_thickness> 1.6 </substrate_thickness>
+        <metal> copper </metal>
+        <metal_thickness> 0.035 </metal_thickness>
+        <description> Antipodal Vivaldi, 3-6 GHz. </description>
+    </notes>
+</gerber>
+```
+
 **Materials** (`materials\materials.xml`, shared by all projects): `PEC` (perfect conductor),
 `copper` (lossy sheet, flat boxes only), `air`, `FR4` (er 4.4), `RO4350B` (er 3.66).
-Add your own there; dielectrics are lossless for now.
+Add your own there; dielectrics are lossless for now. For a resistor, use an `<impedance>`.
 
 ## 4. Code map
 
@@ -146,6 +196,11 @@ GUI button (e.g. Run sim):
 refresh_project          project_loader: read model.xml again -> params, next run, gerber state
 start_action             ProcessRunner: python -u emsim.py --root P --run (or --force after confirm)
 read_output              child output -> Console
-read_openems_progress    History/openems_<port>.log -> step, energy dB, progress bar
+read_openems_progress    every second: elapsed time; while openEMS writes History/openems_<port>.log, its step and energy
 handle_finished          exit code -> Finished / Failed / Stopped, reload, show Results
+```
+
+GUI Clear (runs in the GUI itself, no child process):
+```
+clear_project            confirm -> clear_generated_dirs (History, Sim, Outputs) -> read_project -> next run: simulate
 ```

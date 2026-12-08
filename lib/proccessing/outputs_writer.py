@@ -1,5 +1,5 @@
 # Saves the post-processing results into Outputs/: the S matrix as Touchstone, the far and near field monitors as CSV,
-# and the summary numbers of every monitor as JSON.
+# and the list of monitors as JSON.
 
 # =========================================
 # Imports
@@ -87,9 +87,22 @@ def write_near_field_csv(near_field_result, near_field_monitor, paths):
 # Summary
 # =========================================
 
-def write_summary_json(summary, paths):
-    """Write the summary numbers the terminal prints (resonance, bandwidth, directivity...) as summary.json, so the
-    GUI and scripts read them without parsing text. default = float turns numpy numbers into plain JSON numbers."""
+def write_summary_json(params, paths):
+    """List the monitors this run saved, by name, port(s) and frequency, as summary.json. Only what the user asked
+    for in model.xml: no numbers are extracted from the results, since what matters differs from antenna to antenna."""
+    summary = {"s_params": [], "far_field": [], "near_field": []}
+    for s_params_monitor in params["monitors"]["s_params"]:
+        summary["s_params"].append({
+            "port_i": s_params_monitor["port_i"],
+            "port_j": s_params_monitor["port_j"],
+        })
+    for kind in ["far_field", "near_field"]:
+        for monitor in params["monitors"][kind]:
+            summary[kind].append({
+                "name": monitor["name"],
+                "port": monitor["port"],
+                "frequency_ghz": round(monitor["frequency"] / GHZ, 9),
+            })
     file_path = paths["outputs"] / SUMMARY_FILE_NAME
-    file_path.write_text(json.dumps(summary, indent = 4, default = float), encoding = "utf-8")
+    file_path.write_text(json.dumps(summary, indent = 4), encoding = "utf-8")
     return file_path

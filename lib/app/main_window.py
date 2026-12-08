@@ -5,18 +5,21 @@
 # Imports
 # =========================================
 
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QSettings
-from PyQt6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
+from PyQt6.QtCore import QFileSystemWatcher, QSettings, Qt, QTimer
+from PyQt6.QtGui import QColor, QFont, QPixmap, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox
 from PyQt6.QtWidgets import QPlainTextEdit, QProgressBar, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
 from lib.app.process_runner import ProcessRunner
 from lib.app.project_loader import find_results, project_loader
 from lib.app.results_view import ResultsView
-from lib.support.defines import COMMAND_COLOR, DONE_COLOR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
+from lib.app.style import GREEN, MUTED, ORANGE, RED, STYLE_SHEET, TEXT
+from lib.support.defines import COMMAND_COLOR, DONE_COLOR, EMSIM_DIR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
 from lib.support.defines import RECENT_PROJECTS_COUNT
 from lib.support.project_handler import ProjectError, clear_generated_dirs
 
@@ -30,9 +33,24 @@ GERBER_TOOLTIPS = {
     "invalid": "the <gerber> section has errors, see the console",
 }
 
+RERUN_COLORS = {
+    "simulate": ORANGE,
+    "post_process": TEXT,
+    "up_to_date": GREEN,
+}
+
+LOGO_PATH = EMSIM_DIR / "docs" / "logo.png"
+LOGO_HEIGHT = 64
+NOTEPAD_PLUS_PLUS_PATHS = [Path(r"C:\Program Files\Notepad++\notepad++.exe"),
+                           Path(r"C:\Program Files (x86)\Notepad++\notepad++.exe")]
+MODEL_SAVE_DELAY_MS = 300
+
 def main_window(root = None):
-    """Open the emsim window, with the project at root loaded when given; returns the exit code once it is closed."""
+    """Open the emsim window, with the project at root loaded when given; returns the exit code once it is closed.
+    The Fusion style draws every widget the same way on any Windows theme, so the style sheet looks as designed."""
     application = QApplication(sys.argv)
+    application.setStyle("Fusion")
+    application.setStyleSheet(STYLE_SHEET)
     window = MainWindow()
     window.show()
     if root is not None:
@@ -44,11 +62,12 @@ def main_window(root = None):
 # =========================================
 
 class MainWindow(QMainWindow):
-    """The window and its actions. The project is loaded again before every action, so an edit to model.xml since
-    the last load is always what runs; model.xml itself is never edited here."""
+    """The window and its actions. The project is loaded again before every action, and whenever model.xml is saved,
+    so an edit to model.xml is always what runs; model.xml itself is edited in an outside editor (Edit model)."""
 
     def __init__(self):
-        """Build the path line, the side panel and the screen, then connect the runner that runs the actions."""
+        """Build the path line, the side panel and the screen, then connect the runner that runs the actions and the
+        watcher that notices when model.xml is saved."""
         super().__init__()
         self.setWindowTitle("emsim")
         self.resize(1400, 850)
@@ -58,12 +77,22 @@ class MainWindow(QMainWindow):
         self.runner.output_received.connect(self.write_console)
         self.runner.progress_changed.connect(self.show_progress)
         self.runner.finished.connect(self.handle_finished)
+        self.model_watcher = QFileSystemWatcher(self)
+        self.model_watcher.fileChanged.connect(self.handle_model_saved)
+        self.model_save_timer = QTimer(self)
+        self.model_save_timer.setSingleShot(True)
+        self.model_save_timer.setInterval(MODEL_SAVE_DELAY_MS)
+        self.model_save_timer.timeout.connect(self.reload_saved_model)
         layout = QVBoxLayout()
+        layout.setContentsMargins(14, 12, 14, 8)
+        layout.setSpacing(10)
         layout.addLayout(self.create_path_line())
         body = QHBoxLayout()
+        body.setSpacing(12)
         body.addWidget(self.create_side_panel())
         body.addWidget(self.create_screen(), stretch = 1)
         layout.addLayout(body, stretch = 1)
+        layout.addLayout(self.create_bottom_bar())
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)
@@ -81,20 +110,48 @@ class MainWindow(QMainWindow):
         self.load_button = QPushButton("Load project")
         self.load_button.clicked.connect(self.load_from_path_line)
         path_line = QHBoxLayout()
-        path_line.addWidget(QLabel("Project:"))
+        path_line.addWidget(QLabel("Project"))
         path_line.addWidget(self.path_box, stretch = 1)
         path_line.addWidget(self.load_button)
         return path_line
 
+    def create_bottom_bar(self):
+        """The bottom bar: the progress of the running action on the left (visible on any tab), and the emsim logo in
+        the bottom right corner, scaled down smoothly from the full size image in docs/. A missing logo file only
+        leaves the corner empty."""
+        self.progress_label = QLabel()
+        self.progress_label.setStyleSheet(f"color: {MUTED};")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedWidth(260)
+        logo_label = QLabel()
+        logo = QPixmap(str(LOGO_PATH))
+        if not logo.isNull():
+            logo_label.setPixmap(logo.scaledToHeight(LOGO_HEIGHT, Qt.TransformationMode.SmoothTransformation))
+        bottom_bar = QHBoxLayout()
+        bottom_bar.setSpacing(16)
+        bottom_bar.addWidget(self.progress_label, stretch = 1)
+        bottom_bar.addWidget(self.progress_bar)
+        bottom_bar.addWidget(logo_label)
+        self.hide_progress()
+        return bottom_bar
+
     def create_side_panel(self):
-        """The project info on top, then the action buttons, in the order they are usually pressed."""
+        """The project info card on top, then the action buttons, in the order they are usually pressed.
+        Run sim is the main action (dark), Stop turns red while it can be pressed."""
         self.info_label = QLabel()
+        self.info_label.setObjectName("info")
         self.info_label.setWordWrap(True)
-        self.info_label.setFont(QFont("Consolas", 9))
+        self.info_label.setTextFormat(Qt.TextFormat.RichText)
+        self.edit_button = QPushButton("Edit model")
+        self.edit_button.setToolTip("Open model.xml in VS Code, Notepad++ or Notepad (the first one found)")
+        self.edit_button.clicked.connect(self.edit_model)
         self.view_button = QPushButton("View geometry")
         self.view_button.setToolTip("Build the model and open it in AppCSXCAD")
         self.view_button.clicked.connect(self.view_geometry)
         self.run_button = QPushButton("Run sim")
+        self.run_button.setObjectName("primary")
         self.run_button.setToolTip("Run what changed since the last run (see Next run above)")
         self.run_button.clicked.connect(self.run_simulation)
         self.extract_button = QPushButton("Extract gerbers")
@@ -106,42 +163,38 @@ class MainWindow(QMainWindow):
         self.clear_button.setToolTip("Empty History, Sim and Outputs (model.xml is kept), without running")
         self.clear_button.clicked.connect(self.clear_project)
         self.stop_button = QPushButton("Stop")
+        self.stop_button.setObjectName("danger")
         self.stop_button.setToolTip("Kill the running action")
         self.stop_button.clicked.connect(self.runner.stop)
         layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
         layout.addWidget(self.info_label)
-        layout.addSpacing(12)
-        for button in [self.view_button, self.run_button, self.extract_button, self.results_button, self.clear_button,
-                       self.stop_button]:
-            button.setMinimumHeight(34)
+        layout.addSpacing(10)
+        for button in [self.edit_button, self.view_button, self.run_button, self.extract_button, self.results_button,
+                       self.clear_button, self.stop_button]:
+            button.setMinimumHeight(38)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             layout.addWidget(button)
         layout.addStretch(1)
         side_panel = QWidget()
-        side_panel.setFixedWidth(230)
+        side_panel.setFixedWidth(250)
         side_panel.setLayout(layout)
         return side_panel
 
     def create_screen(self):
-        """The Console tab (run output and messages, plus the openEMS progress under it) and the Results tab."""
+        """The Console tab (run output and messages, as in the terminal) and the Results tab."""
         self.console = QPlainTextEdit()
         self.console.setReadOnly(True)
         self.console.setFont(QFont("Consolas", 10))
-        self.progress_label = QLabel()
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 100)
-        progress_row = QHBoxLayout()
-        progress_row.addWidget(self.progress_label, stretch = 1)
-        progress_row.addWidget(self.progress_bar)
         console_layout = QVBoxLayout()
-        console_layout.addWidget(self.console, stretch = 1)
-        console_layout.addLayout(progress_row)
+        console_layout.addWidget(self.console)
         self.console_tab = QWidget()
         self.console_tab.setLayout(console_layout)
         self.results_view = ResultsView()
         self.tabs = QTabWidget()
         self.tabs.addTab(self.console_tab, "Console")
         self.tabs.addTab(self.results_view, "Results")
-        self.hide_progress()
         return self.tabs
 
     # =========================================
@@ -184,9 +237,29 @@ class MainWindow(QMainWindow):
         except ProjectError as error:
             self.project = None
             self.write_console(f"Error: {error}\n", ERROR_COLOR)
+        self.watch_model()
         self.show_project_info()
         self.update_buttons()
         return self.project is not None
+
+    def watch_model(self):
+        """Watch the loaded model.xml only. It is set again on every read, since an editor that saves by replacing
+        the file drops the watch."""
+        watched_files = self.model_watcher.files()
+        if watched_files:
+            self.model_watcher.removePaths(watched_files)
+        if self.project is not None:
+            self.model_watcher.addPath(str(self.project["paths"]["model"]))
+
+    def handle_model_saved(self, path):
+        """model.xml was saved: wait MODEL_SAVE_DELAY_MS before reading it, since one save can fire several signals
+        and the editor may still be writing; every new signal restarts the wait."""
+        self.model_save_timer.start()
+
+    def reload_saved_model(self):
+        """Read the saved model.xml, so the info card and any model errors show right away, before Run is pressed."""
+        if self.project is not None:
+            self.refresh_project()
 
     def write_project_errors(self):
         """Print the model and gerber errors of the loaded project in red, or that the model is fine."""
@@ -208,28 +281,29 @@ class MainWindow(QMainWindow):
         self.path_box.setEditText(str(root))
 
     def show_project_info(self):
-        """Write the project's name, model size and what Run sim would do into the side panel."""
+        """Write the project's name (as a title), model size and what Run sim would do into the side panel card;
+        the next run is colored: orange for a simulation, blue for post-processing only, green when up to date."""
         if self.project is None:
-            self.info_label.setText("No project loaded")
+            self.info_label.setText(f"<span style='color: {MUTED};'>No project loaded</span>")
             return
         params = self.project["params"]
-        lines = [self.project["paths"]["root"].name, ""]
+        title = f"<div style='font-size: 13pt; font-weight: 600;'>{self.project['paths']['root'].name}</div>"
         if params is None:
-            lines.append("model.xml has errors, see the console")
-        else:
-            frequencies = params["frequencies"]
-            monitors = params["monitors"]
-            lines += [
-                f"{len(params['shapes'])} shapes, {len(params['ports'])} ports",
-                f"{len(params['impedances'])} impedances",
-                f"{frequencies[0] / GHZ:g}-{frequencies[-1] / GHZ:g} GHz ({len(frequencies)} points)",
-                f"{len(monitors['s_params'])} s_params, {len(monitors['far_field'])} far field, "
-                f"{len(monitors['near_field'])} near field",
-                "",
-                f"Next run: {self.project['rerun_level']}",
-                f"({self.project['rerun_reason']})",
-            ]
-        self.info_label.setText("\n".join(lines))
+            self.info_label.setText(f"{title}<p style='color: {RED};'>model.xml has errors, see the console</p>")
+            return
+        frequencies = params["frequencies"]
+        monitors = params["monitors"]
+        lines = [
+            f"{len(params['shapes'])} shapes, {len(params['ports'])} ports",
+            f"{len(params['impedances'])} impedances",
+            f"{frequencies[0] / GHZ:g}-{frequencies[-1] / GHZ:g} GHz ({len(frequencies)} points)",
+            f"{len(monitors['s_params'])} s_params, {len(monitors['far_field'])} far field, "
+            f"{len(monitors['near_field'])} near field",
+        ]
+        rerun_color = RERUN_COLORS[self.project["rerun_level"]]
+        status = (f"<p><span style='color: {rerun_color}; font-weight: 600;'>Next run: {self.project['rerun_level']}"
+                  f"</span><br><span style='color: {MUTED};'>{self.project['rerun_reason']}</span></p>")
+        self.info_label.setText(f"{title}<p style='color: {MUTED};'>{'<br>'.join(lines)}</p>{status}")
 
     def update_buttons(self):
         """Enable only what makes sense now: nothing but Stop while an action runs, and the actions once a project is
@@ -247,6 +321,7 @@ class MainWindow(QMainWindow):
         self.run_button.setEnabled(valid and not running)
         self.extract_button.setEnabled(valid and not running)
         self.extract_button.setToolTip(GERBER_TOOLTIPS[gerber])
+        self.edit_button.setEnabled(loaded)
         self.results_button.setEnabled(loaded and not running)
         self.clear_button.setEnabled(loaded and not running)
         self.stop_button.setEnabled(running)
@@ -254,6 +329,15 @@ class MainWindow(QMainWindow):
     # =========================================
     # Actions
     # =========================================
+
+    def edit_model(self):
+        """Open model.xml in an outside editor, which stays open on its own; it works even when the model has errors,
+        since that is when it is needed most. Saving it reloads the project here (see reload_saved_model).
+        CREATE_NO_WINDOW keeps VS Code's code.cmd from flashing a console window."""
+        editor = find_editor()
+        model_path = self.project["paths"]["model"]
+        self.write_console(f"Editing {model_path} in {Path(editor).stem}\n", COMMAND_COLOR)
+        subprocess.Popen([editor, str(model_path)], creationflags = subprocess.CREATE_NO_WINDOW)
 
     def view_geometry(self):
         """Open the model in AppCSXCAD (an outside window, it stays open on its own)."""
@@ -392,3 +476,18 @@ class MainWindow(QMainWindow):
         """Hide the progress row when no action is running."""
         self.progress_label.hide()
         self.progress_bar.hide()
+
+# =========================================
+# Editor
+# =========================================
+
+def find_editor():
+    """The first editor found on this PC: VS Code (its code command on PATH), then Notepad++ (its usual install
+    folders), then Notepad, which every Windows has, so there is always one."""
+    vs_code = shutil.which("code")
+    if vs_code is not None:
+        return vs_code
+    for notepad_plus_plus in NOTEPAD_PLUS_PLUS_PATHS:
+        if notepad_plus_plus.is_file():
+            return str(notepad_plus_plus)
+    return "notepad.exe"
