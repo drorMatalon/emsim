@@ -21,19 +21,17 @@ PYTHON_EMBED_URL = "https://www.python.org/ftp/python/{version}/python-{version}
 
 LAUNCHER_TEXT = """@echo off
 rem Opens the emsim GUI; with arguments it runs headless, e.g. emsim.bat --root C:\\my_antenna --run
+echo Starting emsim (the first start on a new PC can take a minute) ...
 "%~dp0python\\python.exe" "%~dp0emsim\\emsim.py" %*
 """
 
 README_TEXT = """emsim - antenna simulation with openEMS ({revision})
 
-1. Before extracting: right click the zip > Properties > tick Unblock > OK.
-2. Extract to a short path, e.g. C:\\emsim (long paths can break openEMS).
-3. Make a project: an empty folder holding a model.xml, e.g. a copy of one of emsim\\docs\\config_example\\*.xml.
-4. Double-click emsim.bat and load the project folder.
-
-Headless: emsim.bat --root C:\\my_antenna --run   (also --view, --force, --extract)
-Docs: emsim\\docs\\README.md (running emsim) and emsim\\docs\\MODEL_GUIDE.md (writing model.xml)
-"""
+1. Before extracting: right click the zip > Properties > tick Unblock > OK (else Windows may block the DLLs)
+2. Extract to an english only names dir without spaces
+3. Create an example project: an empty folder holding a model.xml (copy a model from emsim\\docs\\config_example\\*.xml.)
+4. Double-click emsim.bat and load the project folder by adding its path.
+5. Documentation: emsim\\docs\\README.md (running emsim) and emsim\\docs\\MODEL_GUIDE.md (writing model.xml)"""
 
 # =========================================
 # Classes and functions
@@ -48,6 +46,7 @@ def build_delivery():
     copy_openems()
     install_python()
     install_packages()
+    precompile_python()
     write_launcher(revision)
     print(f"Delivery of {revision} ready in {DELIVERY_DIR}")
 
@@ -113,6 +112,16 @@ def install_packages():
                "--no-warn-script-location", "-r", str(REQUIREMENTS_PATH)] + [str(wheel) for wheel in wheels]
     print(f"Packages  : installing into {site_packages}")
     subprocess.run(command, check = True)
+
+def precompile_python():
+    """Compile the packages and the code to .pyc with the embedded Python itself. Otherwise the first start on a
+    colleague's PC compiles ~2500 files silently, and the GUI shows only after half a minute or more. checked-hash
+    .pyc files match their source by content, not by time, since a zip rounds file times and would void them."""
+    python_path = DELIVERY_DIR / "python" / "python.exe"
+    folders = [DELIVERY_DIR / "python" / "Lib" / "site-packages", DELIVERY_DIR / "emsim" / "lib"]
+    print("Compiling : .pyc for the packages and the code")
+    subprocess.run([str(python_path), "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "checked-hash"]
+                   + [str(folder) for folder in folders], check = True)
 
 def write_launcher(revision):
     """Write emsim.bat, which runs the embedded Python from wherever the folder was unzipped, and a short README."""

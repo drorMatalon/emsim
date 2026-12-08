@@ -1,4 +1,4 @@
-# emsim - REV_11
+# emsim - REV_12
 Developed by Dror Matalon, based on [openEMS](https://openems.de) (open source FDTD solver)
 
 Antenna simulation environment. You describe the antenna in `model.xml` (see [MODEL_GUIDE.md](MODEL_GUIDE.md));

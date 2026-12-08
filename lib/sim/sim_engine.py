@@ -9,15 +9,12 @@ import subprocess
 import sys
 import time
 
+from openEMS import openEMS
 from lib.common_functions import calculate_air_region, calculate_bounding_box
 from lib.sim.geometry_builder import geometry_builder
 from lib.sim.mesh_builder import mesh_builder
-from lib.support.defines import AXES, END_CRITERIA, MAX_TIMESTEPS, NEAR_FIELD_DUMP_NAME, OPENEMS_DIR, OPENEMS_LOG_NAME, PML_CELLS
+from lib.support.defines import AXES, END_CRITERIA, MAX_TIMESTEPS, NEAR_FIELD_DUMP_NAME, OPENEMS_LOG_NAME, PML_CELLS
 from lib.support.defines import VIEW_FILE_NAME, VIEWER_PATH
-
-# The openEMS module loads its DLLs from the install folder, which Windows does not search by itself.
-os.add_dll_directory(str(OPENEMS_DIR))
-from openEMS import openEMS
 
 # =========================================
 # Simulation
