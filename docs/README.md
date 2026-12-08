@@ -1,4 +1,4 @@
-# emsim - REV_5
+# emsim - REV_7
 
 Antenna simulation environment based on openEMS.
 You describe the antenna in `model.xml`; emsim builds it, simulates it, and saves the
@@ -10,25 +10,39 @@ Follow [INSTALL.md](INSTALL.md): Python, openEMS, the Python packages, and a che
 
 ## 2. Use
 
-Make a project folder holding a `model.xml` (start from [config_example/model.xml](config_example/model.xml))
+Make a project folder holding a `model.xml` (start from one of [config_example/](config_example/)).
 
-Then run from the emsim folder:
+**GUI** (no action flag):
 ```powershell
-python emsim.py --root C:\path\to\project --view     # build the model and open viewer
-python emsim.py --root C:\path\to\project            # Run whats needed
-python emsim.py --root C:\path\to\project --force    # clear History, Sim, Outputs (model.xml kept), run everything
+python emsim.py                                # open the GUI, then Load a project
+python emsim.py --root C:\path\to\project      # open the GUI with the project loaded
 ```
+The path line on top loads a project (empty path: pick a folder; recent projects in the drop-down).
+On the left: View geometry, Run sim, Extract gerbers, View results, Stop. On the right: the Console
+(the run output, as in the terminal) and Results (summary + plots). model.xml is edited outside the GUI;
+it is read again before every action, so the latest edit is what runs.
 
-emsim remembers the last successful run abd performs only the requiered (Full sim, pre-proccessing, none) 
+**Headless** (one action flag, for scripts and LLMs; never asks anything):
+```powershell
+python emsim.py --root C:\path\to\project --view      # build the model and open AppCSXCAD
+python emsim.py --root C:\path\to\project --run       # run what's needed
+python emsim.py --root C:\path\to\project --force     # clear History, Sim, Outputs (model.xml kept), run everything
+python emsim.py --root C:\path\to\project --extract   # gerber layers + production README into Outputs\gerber
+```
+Exit codes: 0 ok, 1 project or model error, 2 wrong arguments, 3 run failed.
+
+emsim remembers the last successful run and does only what is needed: the full simulation, only the
+post-processing (e.g. only a monitor changed), or nothing.
 
 The project folder after a run:
 ```
 project/
 ├── model.xml        your model
-├── Outputs/         results: <project>.sNp, plots (.png), monitor data (.csv)
-├── Sim/             raw openEMS data, one folder per port
+├── Outputs/         results: <project>.sNp, plots (.png), monitor data (.csv), summary.json
+├── Sim/             raw openEMS data, one folder per excited port
 └── History/         model_history.json (what ran last) and openems_<port>.log
 ```
+`summary.json` holds the numbers the run prints (resonance, bandwidth, directivity, beamwidth, max |E|).
 
 ## 3. model.xml rules
 
@@ -100,3 +114,37 @@ Fields are normalized to 1 W incident power at the excited port.
 **Materials** (`materials\materials.xml`, shared by all projects): `PEC` (perfect conductor),
 `copper` (lossy sheet, flat boxes only), `air`, `FR4` (er 4.4), `RO4350B` (er 3.66).
 Add your own there; dielectrics are lossless for now.
+
+## 4. Code map
+
+```
+emsim.py                     entry: no action -> GUI, an action -> headless run
+lib/app/                     GUI: main_window (layout, buttons), process_runner (runs emsim.py as a child),
+                             project_loader (load + status, no Qt), results_view (summary + PNG plots)
+lib/support/                 config_parser + config_validator (model.xml), project_handler (folders, History), defines
+lib/sim/                     geometry_builder, mesh_builder, sim_engine (openEMS setup and run)
+lib/proccessing/             post_processor, s_parameters, far_field, near_field, metrics, plots, outputs_writer
+lib/extract/                 gerber_generator
+```
+
+Headless `--run` / `--force`:
+```
+parse_arguments          one action, needs --root
+project_handler          check root, create History / Sim / Outputs
+config_parser            model.xml + materials.xml -> validated params
+select_rerun_level       History vs params -> simulate / post_process / up_to_date
+clear_generated_dirs     --force only
+sim_engine               per excited port: geometry, mesh, ports, FDTD run -> Sim/<port>
+save_history             stage "simulated"
+post_processor           S matrix, monitors -> Outputs/ (sNp, png, csv, summary.json)
+save_history             stage "post_processed"
+```
+
+GUI button (e.g. Run sim):
+```
+refresh_project          project_loader: read model.xml again -> params, next run, gerber state
+start_action             ProcessRunner: python -u emsim.py --root P --run (or --force after confirm)
+read_output              child output -> Console
+read_openems_progress    History/openems_<port>.log -> step, energy dB, progress bar
+handle_finished          exit code -> Finished / Failed / Stopped, reload, show Results
+```

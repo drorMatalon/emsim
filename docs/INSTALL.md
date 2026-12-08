@@ -52,9 +52,11 @@ Import test (should print `ok`):
 python -c "import os; os.add_dll_directory(r'C:\opt\openEMS'); import CSXCAD, openEMS; print('ok')"
 ```
 
-Run the example project: copy `docs\config_example\model.xml` into a new empty folder, then:
+Run the example project: copy `docs\config_example\inset_patch_2_4_ghz.xml` into a new empty folder as
+`model.xml`, then:
 ```powershell
-python emsin.py --root C:\path\to\that\folder --view    # opens the model in AppCSXCAD
-python emsin.py --root C:\path\to\that\folder           # full run, about 2 minutes
+python emsim.py --root C:\path\to\that\folder --view    # opens the model in AppCSXCAD
+python emsim.py --root C:\path\to\that\folder --run     # full run, about 2 minutes
+python emsim.py --root C:\path\to\that\folder           # opens the GUI with the project loaded
 ```
 A good run ends with `Done, history saved` and a list of files in the folder's `Outputs\`.

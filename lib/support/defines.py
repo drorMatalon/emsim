@@ -1,4 +1,4 @@
-# Important defines shared by all modules: paths, constants, units, limits, geometry and mesh settings.
+# Important defines shared by all modules: paths, constants, units, limits, geometry and mesh settings, GUI.
 
 # =========================================
 # Imports
@@ -10,7 +10,9 @@ from pathlib import Path
 # Paths
 # =========================================
 
-MATERIALS_PATH = Path(__file__).resolve().parents[2] / "materials" / "materials.xml"
+EMSIM_DIR = Path(__file__).resolve().parents[2]
+EMSIM_SCRIPT_PATH = EMSIM_DIR / "emsim.py"
+MATERIALS_PATH = EMSIM_DIR / "materials" / "materials.xml"
 OPENEMS_DIR = Path(r"C:\opt\openEMS")
 VIEWER_PATH = OPENEMS_DIR / "AppCSXCAD.exe"
 
@@ -22,6 +24,7 @@ HISTORY_FILE_NAME = "model_history.json"
 VIEW_FILE_NAME = "view.xml"
 OPENEMS_LOG_NAME = "openems"
 NEAR_FIELD_DUMP_NAME = "near_field_plane"
+SUMMARY_FILE_NAME = "summary.json"
 
 # =========================================
 # Physical constants
@@ -97,3 +100,18 @@ GERBER_DIR_NAME = "gerber"
 GERBER_README_NAME = "README.md"
 GERBER_UNITS_PER_MM = 1e6
 GERBER_OUTLINE_WIDTH = 0.1
+
+# =========================================
+# Command line and GUI
+# =========================================
+
+EXIT_OK = 0
+EXIT_MODEL_ERROR = 1
+EXIT_RUN_FAILED = 3
+EXIT_STOPPED = -1
+RECENT_PROJECTS_COUNT = 10
+PROGRESS_POLL_MS = 1000
+LOG_TAIL_BYTES = 4096
+ERROR_COLOR = "#c62828"
+COMMAND_COLOR = "#1565c0"
+DONE_COLOR = "#2e7d32"

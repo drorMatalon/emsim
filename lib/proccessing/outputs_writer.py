@@ -1,14 +1,16 @@
-# Saves the post-processing results into Outputs/: the S matrix as Touchstone, the far and near field monitors as CSV.
+# Saves the post-processing results into Outputs/: the S matrix as Touchstone, the far and near field monitors as CSV,
+# and the summary numbers of every monitor as JSON.
 
 # =========================================
 # Imports
 # =========================================
 
 import csv
+import json
 
 import numpy as np
 
-from lib.support.defines import GHZ
+from lib.support.defines import GHZ, SUMMARY_FILE_NAME
 
 # =========================================
 # Touchstone
@@ -79,4 +81,15 @@ def write_near_field_csv(near_field_result, near_field_monitor, paths):
                     e_abs = np.sqrt(np.sum(np.abs(point) ** 2))
                     writer.writerow([x, y, z, point[0].real, point[0].imag, point[1].real, point[1].imag,
                                      point[2].real, point[2].imag, e_abs])
+    return file_path
+
+# =========================================
+# Summary
+# =========================================
+
+def write_summary_json(summary, paths):
+    """Write the summary numbers the terminal prints (resonance, bandwidth, directivity...) as summary.json, so the
+    GUI and scripts read them without parsing text. default = float turns numpy numbers into plain JSON numbers."""
+    file_path = paths["outputs"] / SUMMARY_FILE_NAME
+    file_path.write_text(json.dumps(summary, indent = 4, default = float), encoding = "utf-8")
     return file_path
