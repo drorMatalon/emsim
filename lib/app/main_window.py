@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QFileSystemWatcher, QSettings, Qt, QTimer
+from PyQt6.QtCore import QFileSystemWatcher, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPixmap, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox
 from PyQt6.QtWidgets import QPlainTextEdit, QProgressBar, QPushButton, QTabWidget, QVBoxLayout, QWidget
@@ -20,7 +20,7 @@ from lib.app.project_loader import find_results, project_loader
 from lib.app.results_view import ResultsView
 from lib.app.style import GREEN, MUTED, ORANGE, RED, STYLE_SHEET, TEXT
 from lib.support.defines import COMMAND_COLOR, DONE_COLOR, EMSIM_DIR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
-from lib.support.defines import RECENT_PROJECTS_COUNT
+from lib.support.defines import RECENT_PROJECTS_COUNT, RECENT_PROJECTS_PATH
 from lib.support.project_handler import ProjectError, clear_generated_dirs
 
 # =========================================
@@ -72,7 +72,6 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("emsim")
         self.resize(1400, 850)
         self.project = None
-        self.settings = QSettings("emsim", "emsim")
         self.runner = ProcessRunner()
         self.runner.output_received.connect(self.write_console)
         self.runner.progress_changed.connect(self.show_progress)
@@ -103,7 +102,7 @@ class MainWindow(QMainWindow):
         """The project path (typed, pasted or picked from the recent projects) with the Load button on its right."""
         self.path_box = QComboBox()
         self.path_box.setEditable(True)
-        self.path_box.addItems(self.settings.value("recent_projects", [], type = list))
+        self.path_box.addItems(read_recent_projects())
         self.path_box.setEditText("")
         self.path_box.lineEdit().setPlaceholderText("Project folder holding model.xml (empty: pick a folder)")
         self.path_box.lineEdit().returnPressed.connect(self.load_from_path_line)
@@ -270,12 +269,17 @@ class MainWindow(QMainWindow):
                                f"({self.project['rerun_reason']})\n")
 
     def remember_project(self, root):
-        """Put the project first in the recent list (kept between sessions) and show its full path in the path line."""
-        recent_projects = self.settings.value("recent_projects", [], type = list)
+        """Put the project first in the recent list (history.txt, kept between sessions) and show its full path in the
+        path line."""
+        recent_projects = read_recent_projects()
         if str(root) in recent_projects:
             recent_projects.remove(str(root))
         recent_projects = [str(root)] + recent_projects[:RECENT_PROJECTS_COUNT - 1]
-        self.settings.setValue("recent_projects", recent_projects)
+        try:
+            RECENT_PROJECTS_PATH.write_text("\n".join(recent_projects) + "\n", encoding = "utf-8")
+        except OSError as error:
+            self.write_console(f"Warning: cannot save the recent projects to {RECENT_PROJECTS_PATH} ({error}); "
+                               f"the project is loaded, it is only not remembered\n", ERROR_COLOR)
         self.path_box.clear()
         self.path_box.addItems(recent_projects)
         self.path_box.setEditText(str(root))
@@ -478,8 +482,22 @@ class MainWindow(QMainWindow):
         self.progress_bar.hide()
 
 # =========================================
-# Editor
+# Recent projects and editor
 # =========================================
+
+def read_recent_projects():
+    """The recent project folders from history.txt (one per line, newest first), skipping folders that no longer
+    exist. An empty list when history.txt is missing (before the first load) or cannot be read, so the GUI always
+    opens; UTF-8 keeps any path, e.g. with Hebrew letters, readable."""
+    try:
+        lines = RECENT_PROJECTS_PATH.read_text(encoding = "utf-8", errors = "replace").splitlines()
+    except OSError:
+        return []
+    recent_projects = []
+    for line in lines:
+        if line.strip() and Path(line.strip()).is_dir():
+            recent_projects.append(line.strip())
+    return recent_projects
 
 def find_editor():
     """The first editor found on this PC: VS Code (its code command on PATH), then Notepad++ (its usual install

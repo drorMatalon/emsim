@@ -1,0 +1,148 @@
+<!-- Open ended rectangular waveguide antenna (WR-187), 3.8 - 5.2 GHz, fed by a lumped sheet port across the guide. -->
+<!-- Guide along z, opening at z = L. Broad wall a along x, narrow wall b along y, so the TE10 E field is along y. -->
+<!-- Units: length [mm], frequency [GHz], resistance [Ohm]. All metal is PEC, zero thickness walls, no flange. -->
+
+<model>
+
+    <!-- ========== -->
+    <!-- Parameters -->
+    <!-- ========== -->
+
+    <!-- WR-187 inner size: TE10 cutoff 3.15 GHz, TE20 at 6.31 GHz, so single mode over the whole sweep. -->
+    <parameter>
+        <symbol> a </symbol>
+        <value> 47.55 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> b </symbol>
+        <value> 22.15 </value>
+    </parameter>
+
+    <!-- Back short to port distance: started at lambda_g / 4 at 4.5 GHz (23 mm); a sweep of 12 - 36 mm moved it to 27 mm, -->
+    <!-- which spreads the match over 4.0 - 5.2 GHz instead of a deep dip at 4.4 GHz. -->
+    <parameter>
+        <symbol> d_short </symbol>
+        <value> 27 </value>
+    </parameter>
+
+    <!-- Port to opening distance: lets the higher modes of the flat port decay before the aperture. -->
+    <parameter>
+        <symbol> guide_l </symbol>
+        <value> 60 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> L </symbol>
+        <value> {d_short} + {guide_l} </value>
+    </parameter>
+
+    <!-- Near field plane distance in front of the opening. -->
+    <parameter>
+        <symbol> nf_dist </symbol>
+        <value> 110 </value>
+    </parameter>
+
+    <!-- =================== -->
+    <!-- Geometry definition -->
+    <!-- =================== -->
+
+    <!-- Narrow walls (normal to x) -->
+    <box>
+        <name> wall_x_low </name>
+        <material> PEC </material>
+        <x> -{a}/2 </x>
+        <y> [-{b}/2, {b}/2] </y>
+        <z> [0, {L}] </z>
+    </box>
+
+    <box>
+        <name> wall_x_high </name>
+        <material> PEC </material>
+        <x> {a}/2 </x>
+        <y> [-{b}/2, {b}/2] </y>
+        <z> [0, {L}] </z>
+    </box>
+
+    <!-- Broad walls (normal to y) -->
+    <box>
+        <name> wall_y_low </name>
+        <material> PEC </material>
+        <x> [-{a}/2, {a}/2] </x>
+        <y> -{b}/2 </y>
+        <z> [0, {L}] </z>
+    </box>
+
+    <box>
+        <name> wall_y_high </name>
+        <material> PEC </material>
+        <x> [-{a}/2, {a}/2] </x>
+        <y> {b}/2 </y>
+        <z> [0, {L}] </z>
+    </box>
+
+    <!-- Back short closing the guide at z = 0; the end at z = L stays open -->
+    <box>
+        <name> back_short </name>
+        <material> PEC </material>
+        <x> [-{a}/2, {a}/2] </x>
+        <y> [-{b}/2, {b}/2] </y>
+        <z> 0 </z>
+    </box>
+
+    <!-- =========== -->
+    <!-- Proccessing -->
+    <!-- =========== -->
+
+    <!-- Sheet port filling the cross section, current along y (TE10 E field direction). -->
+    <!-- Matched when R * a / b = Z_TE, so R = Z_TE * b / a = 528 * 0.466 = about 250 Ohm at 4.5 GHz. -->
+    <port>
+        <name> p1 </name>
+        <resistance> 250 </resistance>
+        <direction> y </direction>
+        <x> [-{a}/2, {a}/2] </x>
+        <y> [-{b}/2, {b}/2] </y>
+        <z> {d_short} </z>
+    </port>
+
+    <!-- Wide view sweep: below TE10 cutoff (3.15 GHz) up past TE20 (6.31 GHz). 100 MHz steps, so 5.0 GHz is a sweep point. -->
+    <frequency>
+        <start> 2 </start>
+        <stop> 8 </stop>
+        <points> 61 </points>
+    </frequency>
+
+    <!-- Still a coarse mesh. Air margin 0.8 wavelengths at 2 GHz (120 mm) keeps the near field plane inside the air. -->
+    <mesh>
+        <cells_per_wavelength> 15 </cells_per_wavelength>
+        <air_margin> 2 </air_margin>
+    </mesh>
+
+    <monitors>
+
+        <s_params>
+            <port> p1 </port>
+            <port> p1 </port>
+        </s_params>
+
+        <far_field>
+            <name> ff_5_0 </name>
+            <port> p1 </port>
+            <frequency> 5.0 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+        <!-- Plane 110 mm in front of the opening, 300 x 300 mm. -->
+        <near_field>
+            <name> nf_5_0 </name>
+            <port> p1 </port>
+            <frequency> 5.0 </frequency>
+            <x> [-300, 300] </x>
+            <y> [-300, 300] </y>
+            <z> {L} + {nf_dist} </z>
+            <resolution> 5 </resolution>
+        </near_field>
+
+    </monitors>
+
+</model>

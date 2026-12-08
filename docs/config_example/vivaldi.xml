@@ -1,0 +1,338 @@
+<!-- Antipodal Vivaldi on FR4 (1.6 mm), for ~3-6 GHz, endfire toward +y. Board 80 x 175 mm. -->
+<!-- Tuned (scratch runs r1-r5): directivity along +y 7.6-11.8 dBi over 3-6 GHz (mean 9.8), S11 worst -9.0 dB, -->
+<!-- below -10 dB over ~90% of 3-6 GHz (exploration mesh, 12 cells at 7 GHz). t_out 40 (from 25) gave the better match. -->
+<!-- Top: 50 Ohm microstrip from the board edge (y = 0) into a flare that opens toward +x. -->
+<!-- Bottom: ground under the feed, then the mirror flare toward -x. The slot between the two flares opens -->
+<!-- to aperture_w at the board end, ~0.7 lambda at 3 GHz. -->
+<!-- Flare inner edge: exponential x(t) = -w_th/2 + inner_span * (e^(R t) - 1) / (e^(R taper_l) - 1), t from the throat. -->
+<!-- Flare outer edge: quarter ellipse from the feed edge out to the board side, over t_out. -->
+<!-- Taper corners sit at the fractions f1..f7 of taper_l (see the parameters). -->
+<!-- Units: length [mm], frequency [GHz], resistance [Ohm]. Metals are flat sheets (z start = z stop). -->
+
+<model>
+
+    <!-- ========== -->
+    <!-- Parameters -->
+    <!-- ========== -->
+
+    <!-- Substrate height and board width -->
+    <parameter>
+        <symbol> sub_h </symbol>
+        <value> 1.6 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> board_w </symbol>
+        <value> 80 </value>
+    </parameter>
+
+    <!-- 50 Ohm microstrip on FR4 1.6 mm, and its length before the flares start (the throat). -->
+    <!-- Hammerstad-Jensen, er 4.4, 35 um copper: w 3.0 -> 50.2 Ohm, eps_eff 3.33. -->
+    <!-- feed_l 15 is ~0.55 lambda_g at 6 GHz, so the port sees a settled microstrip mode before the flares. -->
+    <parameter>
+        <symbol> w50 </symbol>
+        <value> 3.0 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> feed_l </symbol>
+        <value> 15 </value>
+    </parameter>
+
+    <!-- Line width at the throat: the feed tapers linearly from w50 at the port to w_th, a broadband step down -->
+    <!-- toward the ~35 Ohm the flares present; w_th = w50 is a plain 50 Ohm line -->
+    <parameter>
+        <symbol> w_th </symbol>
+        <value> {w50} </value>
+    </parameter>
+
+    <!-- Taper length, and the board end at the aperture -->
+    <parameter>
+        <symbol> taper_l </symbol>
+        <value> 160 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> board_l </symbol>
+        <value> {feed_l} + {taper_l} </value>
+    </parameter>
+
+    <!-- Slot opening at the board end -->
+    <parameter>
+        <symbol> aperture_w </symbol>
+        <value> 68 </value>
+    </parameter>
+
+    <!-- Exponential taper rate [1/mm]: larger opens later and faster. With the length it sets the frequency where -->
+    <!-- the beam points straight along +y (it drifts toward +x below it); 0.025 centres that in 3-6 GHz. -->
+    <parameter>
+        <symbol> R </symbol>
+        <value> 0.025 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> euler </symbol>
+        <value> 2.718281828 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> exp_end </symbol>
+        <value> {euler} ** ({R} * {taper_l}) - 1 </value>
+    </parameter>
+
+    <!-- How far the inner edge travels in x: from -w_th/2 at the throat to +aperture_w/2 -->
+    <parameter>
+        <symbol> inner_span </symbol>
+        <value> {aperture_w}/2 + {w_th}/2 </value>
+    </parameter>
+
+    <!-- Outer ellipse: from the feed edge out to the board side, reached t_out after the throat -->
+    <parameter>
+        <symbol> outer_span </symbol>
+        <value> {board_w}/2 - {w_th}/2 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> t_out </symbol>
+        <value> 40 </value>
+    </parameter>
+
+    <!-- Width of the ground under the feed line (centered); the full board width by default -->
+    <parameter>
+        <symbol> gnd_w </symbol>
+        <value> {board_w} </value>
+    </parameter>
+
+    <!-- Taper corners along the inner edge, as fractions of taper_l (0 and 1 are the throat and the aperture). -->
+    <!-- Denser where the curve bends; nudged so no top corner lands within ~0.3 mm (in x) of a mirrored bottom one, -->
+    <!-- which would force a tiny mesh cell. -->
+    <parameter>
+        <symbol> f1 </symbol>
+        <value> 0.2 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f2 </symbol>
+        <value> 0.5 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f3 </symbol>
+        <value> 0.55 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f4 </symbol>
+        <value> 0.68 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f5 </symbol>
+        <value> 0.78 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f6 </symbol>
+        <value> 0.86 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> f7 </symbol>
+        <value> 0.92 </value>
+    </parameter>
+
+    <!-- =================== -->
+    <!-- Geometry definition -->
+    <!-- =================== -->
+
+    <box>
+        <name> sub </name>
+        <material> FR4 </material>
+        <x> [-{board_w}/2, {board_w}/2] </x>
+        <y> [0, {board_l}] </y>
+        <z> [0, {sub_h}] </z>
+    </box>
+
+    <!-- Top: feed line from the board edge to the throat, tapering from w50 to w_th -->
+    <polygon>
+        <name> feed_top </name>
+        <material> copper </material>
+        <axis> z </axis>
+        <points> [[-{w50}/2, 0], [{w50}/2, 0], [{w_th}/2, {feed_l}], [-{w_th}/2, {feed_l}], [-{w50}/2, 0]] </points>
+        <z> {sub_h} </z>
+    </polygon>
+
+    <!-- Top flare toward +x: inner exponential edge up to the aperture, board side down, outer ellipse back. -->
+    <!-- Ellipse corners at 75, 60, 40, 20 deg: sin = 0.9659, 0.8660, 0.6428, 0.3420; cos = 0.2588, 0.5, 0.7660, 0.9397. -->
+    <polygon>
+        <name> flare_top </name>
+        <material> copper </material>
+        <axis> z </axis>
+        <points> [[-{w_th}/2, {feed_l}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f1}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f1}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f2}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f2}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f3}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f3}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f4}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f4}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f5}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f5}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f6}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f6}],
+                  [-{w_th}/2 + {inner_span} * ({euler} ** ({R} * {taper_l} * {f7}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f7}],
+                  [{aperture_w}/2, {board_l}],
+                  [{board_w}/2, {board_l}],
+                  [{board_w}/2, {feed_l} + {t_out}],
+                  [{w_th}/2 + {outer_span} * 0.9659, {feed_l} + {t_out} * (1 - 0.2588)],
+                  [{w_th}/2 + {outer_span} * 0.8660, {feed_l} + {t_out} * (1 - 0.5)],
+                  [{w_th}/2 + {outer_span} * 0.6428, {feed_l} + {t_out} * (1 - 0.7660)],
+                  [{w_th}/2 + {outer_span} * 0.3420, {feed_l} + {t_out} * (1 - 0.9397)],
+                  [{w_th}/2, {feed_l}],
+                  [-{w_th}/2, {feed_l}]] </points>
+        <z> {sub_h} </z>
+    </polygon>
+
+    <!-- Bottom: ground under the feed line, gnd_w wide -->
+    <box>
+        <name> gnd </name>
+        <material> copper </material>
+        <x> [-{gnd_w}/2, {gnd_w}/2] </x>
+        <y> [0, {feed_l}] </y>
+        <z> 0 </z>
+    </box>
+
+    <!-- Bottom flare toward -x: the top flare mirrored in x -->
+    <polygon>
+        <name> flare_bot </name>
+        <material> copper </material>
+        <axis> z </axis>
+        <points> [[{w_th}/2, {feed_l}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f1}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f1}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f2}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f2}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f3}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f3}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f4}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f4}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f5}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f5}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f6}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f6}],
+                  [{w_th}/2 - {inner_span} * ({euler} ** ({R} * {taper_l} * {f7}) - 1) / {exp_end}, {feed_l} + {taper_l} * {f7}],
+                  [-{aperture_w}/2, {board_l}],
+                  [-{board_w}/2, {board_l}],
+                  [-{board_w}/2, {feed_l} + {t_out}],
+                  [-{w_th}/2 - {outer_span} * 0.9659, {feed_l} + {t_out} * (1 - 0.2588)],
+                  [-{w_th}/2 - {outer_span} * 0.8660, {feed_l} + {t_out} * (1 - 0.5)],
+                  [-{w_th}/2 - {outer_span} * 0.6428, {feed_l} + {t_out} * (1 - 0.7660)],
+                  [-{w_th}/2 - {outer_span} * 0.3420, {feed_l} + {t_out} * (1 - 0.9397)],
+                  [-{w_th}/2, {feed_l}],
+                  [{w_th}/2, {feed_l}]] </points>
+        <z> 0 </z>
+    </polygon>
+
+    <!-- Edge port: from the ground up to the line, over the full strip width and substrate height, like the pin and -->
+    <!-- body of an edge launch SMA soldered at the board edge y = 0 -->
+    <port>
+        <name> p1 </name>
+        <resistance> 50 </resistance>
+        <direction> z </direction>
+        <x> [-{w50}/2, {w50}/2] </x>
+        <y> 0 </y>
+        <z> [0, {sub_h}] </z>
+    </port>
+
+    <!-- 0.3-15 GHz in 0.1 GHz steps; the band that matters is up to 6 GHz -->
+    <frequency>
+        <start> 0.3 </start>
+        <stop> 15.0 </stop>
+        <points> 148 </points>
+    </frequency>
+
+    <!-- The cell is set by 15 GHz inside FR4 and used everywhere: 10 cells there is ~25 cells at 6 GHz (~0.95 mm). -->
+    <!-- air_margin is in wavelengths at the 300 MHz start: 0.04 -> 40 mm of air, ~0.27 lambda at 2 GHz. -->
+    <!-- Below ~2 GHz the antenna does not radiate, so the PML being close there only costs a little S11 accuracy. -->
+    <mesh>
+        <cells_per_wavelength> 10 </cells_per_wavelength>
+        <air_margin> 0.04 </air_margin>
+    </mesh>
+
+    <monitors>
+
+        <s_params>
+            <port> p1 </port>
+            <port> p1 </port>
+        </s_params>
+
+        <far_field>
+            <name> ff_2 </name>
+            <port> p1 </port>
+            <frequency> 2 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+        <far_field>
+            <name> ff_3 </name>
+            <port> p1 </port>
+            <frequency> 3 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+        <far_field>
+            <name> ff_4_5 </name>
+            <port> p1 </port>
+            <frequency> 4.5 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+        <far_field>
+            <name> ff_6 </name>
+            <port> p1 </port>
+            <frequency> 6 </frequency>
+            <resolution> 2 </resolution>
+        </far_field>
+
+        <!-- Planes 1 mm above the top copper, covering the 80 x 175 mm board with 5 mm to spare -->
+        <near_field>
+            <name> nf_3 </name>
+            <port> p1 </port>
+            <frequency> 3 </frequency>
+            <x> [-45, 45] </x>
+            <y> [-5, 180] </y>
+            <z> {sub_h} + 1 </z>
+            <resolution> 1 </resolution>
+        </near_field>
+
+        <near_field>
+            <name> nf_6 </name>
+            <port> p1 </port>
+            <frequency> 6 </frequency>
+            <x> [-45, 45] </x>
+            <y> [-5, 180] </y>
+            <z> {sub_h} + 1 </z>
+            <resolution> 1 </resolution>
+        </near_field>
+
+    </monitors>
+
+    <gerber>
+
+        <layer>
+            <name> top </name>
+            <z> {sub_h} </z>
+            <material> copper </material>
+        </layer>
+
+        <layer>
+            <name> bottom </name>
+            <z> 0 </z>
+            <material> copper </material>
+        </layer>
+
+        <outlines>
+            <x> [-{board_w}/2, {board_w}/2] </x>
+            <y> [0, {board_l}] </y>
+        </outlines>
+
+        <notes>
+            <substrate> FR4 </substrate>
+            <substrate_thickness> {sub_h} </substrate_thickness>
+            <metal> copper </metal>
+            <metal_thickness> 0.035 </metal_thickness>
+            <description> Antipodal Vivaldi for ~3-10 GHz: 50 Ohm microstrip into exponential flares, top toward +x, bottom toward -x. </description>
+        </notes>
+
+    </gerber>
+
+</model>

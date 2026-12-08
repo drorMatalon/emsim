@@ -525,4 +525,5 @@ def calculate_node(node, text, where):
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
         value = calculate_node(node.operand, text, where)
         return -value if isinstance(node.op, ast.USub) else value
-    raise ConfigError(f"{where}: '{text.strip()}' may contain only numbers, defined {parameters} and + - * / **")
+    raise ConfigError(f"{where}: '{text.strip()}' may contain only numbers, + - * / ** "
+                      f"and parameters written as {{symbol}} (with braces)")

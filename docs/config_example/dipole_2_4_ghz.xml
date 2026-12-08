@@ -40,6 +40,19 @@
         <value>  1 </value>
     </parameter>
 
+    <!-- Feed: desinged for impedance matching agains 50ohm port (hidden for now, the port sits in the gap) -->
+    <!--
+    <parameter>
+        <symbol> feed_l </symbol>
+        <value> 0.1 </value>
+    </parameter>
+
+    <parameter>
+        <symbol> feed_w </symbol>
+        <value> 3.0 </value>
+    </parameter>
+    -->
+
 	<!-- =================== -->
 	<!-- Geometry definition -->
 	<!-- =================== -->
@@ -109,6 +122,15 @@
             <resolution> 2 </resolution>
         </far_field>
 
+        <near_field>
+            <name> nf_2_4 </name>
+            <port> p1 </port>
+            <frequency> 2.4 </frequency>
+            <resolution> 2 </resolution>
+            <x> [-{sub_w}/2, {sub_w}/2] </x>
+            <y> [-{sub_l}/2, {sub_l}/2] </y>
+            <z> {sub_h} + 1 </z>
+        </near_field>
     </monitors>
 
 </model>
