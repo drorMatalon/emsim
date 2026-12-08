@@ -40,6 +40,7 @@ def validate_model(model, materials):
     """Check every model rule; size and monitor checks need valid shapes and a valid band, so they run last."""
     errors = validate_shapes(model["shapes"], materials)
     errors += validate_ports(model["ports"])
+    errors += validate_impedances(model["impedances"])
     errors += validate_frequency(model["frequency"])
     errors += validate_mesh(model["mesh"])
     if errors:
@@ -96,6 +97,24 @@ def validate_ports(ports):
     resistances = set(port["resistance"] for port in ports)
     if len(resistances) > 1:
         errors.append("ports: all ports need the same resistance, since the Touchstone file has one reference impedance")
+    if not any(port["excite"] for port in ports):
+        errors.append("ports: at least one port needs <excite> yes, otherwise nothing is simulated")
+    return errors
+
+def validate_impedances(impedances):
+    """Check impedance names and values. A zero R + jX is a short, which is just copper; a negative R would add energy.
+    The end points are already checked by the parser, since the box cannot be built without a direction."""
+    errors = validate_unique_names(impedances, "impedance")
+    for impedance in impedances:
+        where = f"impedance '{impedance['name']}'"
+        if impedance["resistance"] < 0:
+            errors.append(f"{where}: resistance must be >= 0")
+        if impedance["resistance"] == 0 and impedance["reactance"] == 0:
+            errors.append(f"{where}: R + jX is zero, a short is just copper")
+        if impedance["width"] <= 0:
+            errors.append(f"{where}: width must be > 0")
+        if impedance["frequency"] <= 0:
+            errors.append(f"{where}: frequency must be > 0")
     return errors
 
 def validate_frequency(frequency):
@@ -142,11 +161,12 @@ def validate_monitors(monitors, model):
     return errors
 
 def validate_s_params(s_params, ports):
-    """Check both ports of an S_ij monitor are ports of the model."""
+    """Check both ports of an S_ij monitor are ports of the model; j is the excited one, so it needs its own run."""
     where = f"s_params ({s_params['port_i']}, {s_params['port_j']})"
-    errors = validate_monitor_port({"port": s_params["port_i"]}, ports, where)
-    errors += validate_monitor_port({"port": s_params["port_j"]}, ports, where)
-    return errors
+    port_names = [port["name"] for port in ports]
+    if s_params["port_i"] not in port_names:
+        return [f"{where}: port '{s_params['port_i']}' is not in the model, ports are: {', '.join(port_names)}"]
+    return validate_monitor_port({"port": s_params["port_j"]}, ports, where)
 
 def validate_far_field(far_field, model):
     """Check the far field port exists, its frequency is a sweep point and the angle step gives a sane number of points."""
@@ -195,11 +215,13 @@ def validate_near_field_size(near_field, where):
     return []
 
 def validate_monitor_port(monitor, ports, where):
-    """Check the monitor's excited port is one of the model's ports."""
+    """Check the monitor's excited port is one of the model's ports and has its own run (<excite> yes)."""
     port_names = [port["name"] for port in ports]
-    if monitor["port"] in port_names:
-        return []
-    return [f"{where}: port '{monitor['port']}' is not in the model, ports are: {', '.join(port_names)}"]
+    if monitor["port"] not in port_names:
+        return [f"{where}: port '{monitor['port']}' is not in the model, ports are: {', '.join(port_names)}"]
+    if not ports[port_names.index(monitor["port"])]["excite"]:
+        return [f"{where}: port '{monitor['port']}' has <excite> no, so it has no run to read"]
+    return []
 
 def validate_monitor_frequency(monitor, frequency, where):
     """Check the monitor frequency is one of the sweep points, since only those frequencies are calculated."""

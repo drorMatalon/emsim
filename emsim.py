@@ -37,9 +37,12 @@ def print_model_summary(params, rerun_level, rerun_reason):
     frequencies = params["frequencies"]
     monitors = params["monitors"]
     print(f"{'Model':<9}: {len(params['shapes'])} shapes, {len(params['ports'])} ports, "
+          f"{len(params['impedances'])} impedances, "
           f"{frequencies[0] / GHZ:g}-{frequencies[-1] / GHZ:g} GHz ({len(frequencies)} points)")
     print(f"{'Monitors':<9}: {len(monitors['s_params'])} s_params, {len(monitors['far_field'])} far field, "
           f"{len(monitors['near_field'])} near field")
+    excited_count = len([port for port in params["ports"] if port["excite"]])
+    print(f"{'Excited':<9}: {excited_count} of {len(params['ports'])} ports (one run each)")
     print(f"{'Rerun':<9}: {rerun_level} ({rerun_reason})", flush = True)
 
 def select_rerun_level(paths, params, force):
@@ -49,10 +52,10 @@ def select_rerun_level(paths, params, force):
     return find_rerun_level(paths, params)
 
 def run_simulations(params, paths):
-    """Run one simulation per port, each under its own title."""
-    port_count = len(params["ports"])
-    for index, port in enumerate(params["ports"]):
-        print_title(f"Simulation: port {port['name']} ({index + 1}/{port_count})")
+    """Run one simulation per excited port, each under its own title; ports with <excite> no are only terminated."""
+    excited_ports = [port for port in params["ports"] if port["excite"]]
+    for index, port in enumerate(excited_ports):
+        print_title(f"Simulation: port {port['name']} ({index + 1}/{len(excited_ports)})")
         sim_engine(params, paths, port["name"])
 
 def print_saved_files(saved_files):

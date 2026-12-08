@@ -56,7 +56,8 @@ Unknown tags are errors, so a typo like `<mash>` is caught.
 | `<parameter>` (optional, any number) | `symbol`, `value` | symbol: letters, numbers and `_`, starts with a letter or `_`, defined once; used as `{symbol}` anywhere in the model; value: a number or expression, may use parameters defined above it; an undefined `{name}` is an error |
 | `<box>` (1 or more) | `name`, `material`, `x`, `y`, `z` | material from `materials\materials.xml`; a dielectric needs size on all axes; `copper` must be flat; boxes may not overlap, except boxes of the same material, or a conductor in / on a dielectric (the conductor wins) |
 | `<polygon>` (any number) | `name`, `material`, `axis`, `points`, and the `axis` range | `points` are the corners in the plane normal to `axis` (`[x, y]` for `z`, `[x, z]` for `y`, `[y, z]` for `x`); at least 3 corners, and the last repeats the first; the `axis` range is a single value for a flat sheet; same material and overlap rules as a box; every corner adds a mesh line, so keep corners few |
-| `<port>` (1 or more) | `name`, `resistance`, `direction`, `x`, `y`, `z` | lumped port; `direction` is `x` / `y` / `z` and needs length along it; all ports share one resistance |
+| `<port>` (1 or more) | `name`, `resistance`, `direction`, `excite` (yes), `x`, `y`, `z` | lumped port; `direction` is `x` / `y` / `z` and needs length along it; all ports share one resistance; each port with `excite` yes gets its own run (a column of S), a port with `no` is only terminated and records, its S column is NaN and no monitor may excite it (use it when symmetry gives that column from another run) |
+| `<impedance>` (any number) | `name`, `resistance`, `reactance` (0), `frequency` (sweep center), `from`, `to`, `width` | lumped R + jX [Ohm] between two points `[x, y, z]` that differ on exactly one axis (the current direction); X > 0 becomes a series L, X < 0 a series C, both exact at `frequency` [GHz]; along x / y it is a flat sheet `width` wide, along z (e.g. down to ground) a `width` x `width` column; not exported to the gerbers |
 | `<frequency>` | `start`, `stop`, `points` | sweep start to stop, both included |
 | `<mesh>` (optional) | `cells_per_wavelength` (20), `air_margin` (0.25) | at least 10 cells per wavelength; air margin in wavelengths at `start` |
 | `<monitors>` (optional) | the monitors below | |
@@ -70,6 +71,20 @@ A polygon, here a copper triangle on top of a 1.6 mm board:
     <points> [[0, 0], [10, 0], [0, 20], [0, 0]] </points>
     <z> 1.6 </z>
 </polygon>
+```
+
+An impedance, here a 100 Ohm resistor with 0.45 nH of lead inductance (j14 Ohm at 5 GHz) across a 1 mm gap
+on top of a 1.6 mm board, current along y:
+```xml
+<impedance>
+    <name> r_iso </name>
+    <resistance> 100 </resistance>
+    <reactance> 14 </reactance>
+    <frequency> 5.0 </frequency>
+    <from> [6.0, -0.5, 1.6] </from>
+    <to> [6.0, 0.5, 1.6] </to>
+    <width> 0.8 </width>
+</impedance>
 ```
 
 | Monitor | Holds | Gives |

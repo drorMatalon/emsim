@@ -40,11 +40,11 @@ def calculate_max_cell_size(params):
     return shortest_wavelength / params["mesh"]["cells_per_wavelength"]
 
 def get_edge_lines(params, axis):
-    """Put a mesh line on both edges of every shape, port and near field plane, and on every polygon corner, so FDTD
-    sees each object's exact size. openEMS records a near field on the nearest mesh lines, so without them the plane
-    would move (21.6 mm became 22.0)."""
+    """Put a mesh line on both edges of every shape, port, impedance and near field plane, and on every polygon corner,
+    so FDTD sees each object's exact size. openEMS records a near field on the nearest mesh lines, so without them the
+    plane would move (21.6 mm became 22.0)."""
     lines = []
-    for item in params["shapes"] + params["ports"]:
+    for item in params["shapes"] + params["ports"] + params["impedances"]:
         lines += item[axis]
     for shape in params["shapes"]:
         if shape["shape"] == "polygon" and shape["axis"] != axis:

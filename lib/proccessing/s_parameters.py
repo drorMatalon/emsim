@@ -12,11 +12,14 @@ import numpy as np
 
 def s_parameters(ports, params, paths):
     """Build the S matrix (row = receiving port, column = excited port, last axis = frequency).
-    The run with port j excited gives column j: S_ij = b_i / a_j, the wave leaving port i over the wave entering port j."""
+    The run with port j excited gives column j: S_ij = b_i / a_j, the wave leaving port i over the wave entering port j.
+    A port with <excite> no has no run, so its column stays NaN."""
     frequencies = np.array(params["frequencies"])
     port_count = len(ports)
-    s_matrix = np.zeros((port_count, port_count, len(frequencies)), dtype = complex)
+    s_matrix = np.full((port_count, port_count, len(frequencies)), np.nan, dtype = complex)
     for column, excited_port in enumerate(params["ports"]):
+        if not excited_port["excite"]:
+            continue
         sim_path = paths["sim"] / excited_port["name"]
         calculate_port_waves(ports, sim_path, frequencies)
         incident_wave = ports[column].uf_inc

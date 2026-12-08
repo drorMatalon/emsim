@@ -101,7 +101,12 @@ def convert_to_json_types(params):
 
 def get_simulation_inputs(params):
     """Pick what the FDTD run itself depends on; any change here means a new simulation.
-    The near field plane extent counts, since openEMS records the field only on that plane during the run."""
+    The near field plane extent counts, since openEMS records the field only on that plane during the run.
+    A history from before impedances existed has none, which is the same as a model without them; likewise a port
+    from before <excite> existed was always excited."""
+    ports = []
+    for port in params["ports"]:
+        ports.append({"excite": True, **port})
     near_field_planes = []
     for near_field in params["monitors"]["near_field"]:
         plane = {}
@@ -110,7 +115,8 @@ def get_simulation_inputs(params):
         near_field_planes.append(plane)
     simulation_inputs = {
         "shapes": params["shapes"],
-        "ports": params["ports"],
+        "ports": ports,
+        "impedances": params.get("impedances", []),
         "frequencies": params["frequencies"],
         "mesh": params["mesh"],
         "near_field_planes": near_field_planes,

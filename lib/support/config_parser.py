@@ -74,18 +74,21 @@ def read_material(element):
     return material
 
 def read_model(path):
-    """Read model.xml into a dict of shapes, ports, frequency, mesh and monitors. The optional <gerber> is allowed
-    but not read here; gerber_config_parser reads it only for --extract."""
+    """Read model.xml into a dict of shapes, ports, impedances, frequency, mesh and monitors. The optional <gerber> is
+    allowed but not read here; gerber_config_parser reads it only for --extract. The frequency is read first, since
+    an impedance's reactance defaults to the sweep center."""
     root = load_xml_root(path, "model")
-    check_tags(root, ["parameter", "box", "polygon", "port", "frequency", "mesh", "monitors", "gerber"], "model")
+    check_tags(root, ["parameter", "box", "polygon", "port", "impedance", "frequency", "mesh", "monitors", "gerber"], "model")
     for tag in ("frequency", "mesh", "monitors", "gerber"):
         if len(root.findall(tag)) > 1:
             raise ConfigError(f"model: <{tag}> appears more than once")
     apply_parameters(root)
+    frequency = read_frequency(root.find("frequency"))
     model = {
         "shapes": read_shapes(root),
         "ports": [read_port(element) for element in root.findall("port")],
-        "frequency": read_frequency(root.find("frequency")),
+        "impedances": [read_impedance(element, frequency) for element in root.findall("impedance")],
+        "frequency": frequency,
         "mesh": read_mesh(root.find("mesh")),
         "monitors": read_monitors(root.find("monitors")),
     }
@@ -160,18 +163,75 @@ def read_polygon(element):
     return polygon
 
 def read_port(element):
-    """Read one lumped port: its resistance, the axis the current flows along, and its x / y / z range."""
+    """Read one lumped port: its resistance, the axis the current flows along, its x / y / z range, and whether it
+    gets its own run (<excite>, yes by default). A port with no only terminates and records, e.g. when symmetry
+    gives its column of the S matrix from another port's run."""
     name = get_text(element, "name", "port")
     where = f"port '{name}'"
-    check_tags(element, ["name", "resistance", "direction", "x", "y", "z"], where)
+    check_tags(element, ["name", "resistance", "direction", "excite", "x", "y", "z"], where)
     port = {
         "name": name,
         "resistance": get_value(element, "resistance", where),
         "direction": get_text(element, "direction", where),
+        "excite": True,
     }
+    if element.find("excite") is not None:
+        excite_text = get_text(element, "excite", where)
+        if excite_text not in ["yes", "no"]:
+            raise ConfigError(f"{where}: <excite> must be yes or no, got '{excite_text}'")
+        port["excite"] = excite_text == "yes"
     for axis in AXES:
         port[axis] = get_range(element, axis, where)
     return port
+
+def read_impedance(element, frequency):
+    """Read one lumped impedance R + jX connected between two points. The reactance holds at <frequency> [GHz],
+    the sweep center when not given, since a fixed jX at every frequency is not a physical part.
+    The element becomes an x / y / z box like a port, so the mesh and the checks treat both the same."""
+    name = get_text(element, "name", "impedance")
+    where = f"impedance '{name}'"
+    check_tags(element, ["name", "resistance", "reactance", "frequency", "from", "to", "width"], where)
+    impedance = {
+        "name": name,
+        "resistance": get_value(element, "resistance", where),
+        "reactance": 0.0,
+        "frequency": (frequency["start"] + frequency["stop"]) / 2,
+        "width": get_value(element, "width", where),
+    }
+    if element.find("reactance") is not None:
+        impedance["reactance"] = get_value(element, "reactance", where)
+    if element.find("frequency") is not None:
+        impedance["frequency"] = get_value(element, "frequency", where) * GHZ
+    start = get_point(element, "from", where)
+    stop = get_point(element, "to", where)
+    impedance["direction"] = find_impedance_direction(start, stop, where)
+    impedance.update(create_impedance_box(start, stop, impedance["direction"], impedance["width"]))
+    return impedance
+
+def find_impedance_direction(start, stop, where):
+    """The two end points must differ on exactly one axis; that axis is the direction the current flows along."""
+    changed_axes = []
+    for index, axis in enumerate(AXES):
+        if start[index] != stop[index]:
+            changed_axes.append(axis)
+    if len(changed_axes) != 1:
+        raise ConfigError(f"{where}: <from> {start} and <to> {stop} must differ on exactly one axis "
+                          f"(the current direction), they differ on {len(changed_axes)}")
+    return changed_axes[0]
+
+def create_impedance_box(start, stop, direction, width):
+    """Build the element's x / y / z ranges: from one end point to the other along the direction, width wide across it.
+    A horizontal element (x or y) is a flat sheet on its z plane, like a part on the board; a vertical one (z, e.g.
+    from a line down to ground) is a width x width column."""
+    box = {}
+    for index, axis in enumerate(AXES):
+        if axis == direction:
+            box[axis] = [min(start[index], stop[index]), max(start[index], stop[index])]
+        elif axis == "z":
+            box[axis] = [start[index], start[index]]
+        else:
+            box[axis] = [start[index] - width / 2, start[index] + width / 2]
+    return box
 
 def read_frequency(element):
     """Read the sweep band, converting GHz to Hz since openEMS works in Hz."""
@@ -408,6 +468,20 @@ def get_range(element, tag, where):
     if len(parts) != 2:
         raise ConfigError(f"{where}: a range must be [low, high], got {text}")
     return [evaluate_expression(parts[0], where), evaluate_expression(parts[1], where)]
+
+def get_point(element, tag, where):
+    """Get a child tag as one point written [x, y, z]; each value may be an expression."""
+    text = get_text(element, tag, where)
+    where = f"{where} <{tag}>"
+    if not (text.startswith("[") and text.endswith("]")):
+        raise ConfigError(f"{where}: a point must be [x, y, z], got {text}")
+    parts = text[1:-1].split(",")
+    if len(parts) != 3:
+        raise ConfigError(f"{where}: a point must be [x, y, z], got {text}")
+    point = []
+    for part in parts:
+        point.append(evaluate_expression(part, where))
+    return point
 
 def get_points(element, tag, where):
     """Get a child tag as a list of corners written [[a1, b1], [a2, b2], ...]; each value may be an expression."""
