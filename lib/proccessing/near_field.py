@@ -6,7 +6,6 @@
 
 import h5py
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
 
 from lib.support.defines import AXES, MM, NEAR_FIELD_DUMP_NAME
 
@@ -49,14 +48,25 @@ def interpolate_to_monitor_grid(mesh, field, near_field_monitor):
     The plane has one constant axis, so the interpolation runs over the two other axes only."""
     constant_index = [len(near_field_monitor[axis]) for axis in AXES].index(1)
     first_axis, second_axis = [axis for axis in AXES if len(near_field_monitor[axis]) > 1]
-    first_points, second_points = np.meshgrid(near_field_monitor[first_axis], near_field_monitor[second_axis],
-                                              indexing = "ij")
     plane_field = np.squeeze(field, axis = constant_index + 1)
     shape = [3] + [len(near_field_monitor[axis]) for axis in AXES]
     e_field = np.zeros(shape, dtype = complex)
     for component in range(3):
-        interpolator = RegularGridInterpolator((mesh[first_axis], mesh[second_axis]), plane_field[component],
-                                               bounds_error = False, fill_value = None)
-        values = interpolator((first_points, second_points))
+        values = interpolate_plane(mesh[first_axis], mesh[second_axis], plane_field[component],
+                                   near_field_monitor[first_axis], near_field_monitor[second_axis])
         e_field[component] = np.expand_dims(values, axis = constant_index)
     return e_field
+
+def interpolate_plane(first_mesh, second_mesh, plane, first_points, second_points):
+    """Bilinear interpolation of one field component from the mesh lines onto the monitor points, as two 1-D linear
+    passes: first along the first axis on every mesh line of the second, then along the second axis. On a grid of
+    lines this equals 2-D bilinear interpolation. np.interp takes uneven spacing (the mesh is not uniform) and
+    complex values; outside the mesh it holds the edge value, but the mesh has lines on the monitor's edges, so
+    monitor points never fall outside it."""
+    along_first = np.zeros((len(first_points), len(second_mesh)), dtype = complex)
+    for column in range(len(second_mesh)):
+        along_first[:, column] = np.interp(first_points, first_mesh, plane[:, column])
+    values = np.zeros((len(first_points), len(second_points)), dtype = complex)
+    for row in range(len(first_points)):
+        values[row, :] = np.interp(second_points, second_mesh, along_first[row, :])
+    return values

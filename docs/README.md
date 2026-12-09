@@ -1,5 +1,7 @@
-# emsim - REV_12
+# emsim - REV_13
 Developed by Dror Matalon, based on [openEMS](https://openems.de) (open source FDTD solver)
+
+Copyright (C) 2026 Dror Matalon. Licensed under the GNU GPL v3, see [LICENSE](../LICENSE).
 
 Antenna simulation environment. You describe the antenna in `model.xml` (see [MODEL_GUIDE.md](MODEL_GUIDE.md));
 emsim builds it, simulates it, and saves the S-parameters, far field and near field into the project folder.

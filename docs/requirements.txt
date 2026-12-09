@@ -1,7 +1,6 @@
 # Python packages for emsim (versions it was tested with).
 # openEMS and CSXCAD are NOT on PyPI: tools\build_delivery.py installs their wheels from openEMS\python.
 numpy>=2.5
-scipy>=1.17
 h5py>=3.16
 matplotlib>=3.11
 PyQt6>=6.11
