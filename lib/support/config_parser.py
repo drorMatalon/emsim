@@ -10,10 +10,11 @@ import math
 import operator
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 from lib.common_functions import calculate_sweep_frequencies, create_points
 from lib.support.config_validator import config_validator, validate_gerber
-from lib.support.defines import AXES, DEFAULT_AIR_MARGIN, DEFAULT_CELLS_PER_WAVELENGTH, GHZ, MATERIALS_PATH
+from lib.support.defines import AXES, DEFAULT_AIR_MARGIN, DEFAULT_CELLS_PER_WAVELENGTH, EXAMPLES_DIR, GHZ, MATERIALS_PATH
 
 # =========================================
 # Entry
@@ -23,14 +24,17 @@ class ConfigError(Exception):
     """Raised when model.xml or materials.xml is malformed or breaks a rule."""
 
 def config_parser(model_path):
-    """Read and validate a user model.xml together with the shared materials library."""
+    """Read and validate a user model.xml together with the shared materials library. Once valid, the sweep and the
+    monitor resolutions become explicit point lists, so later stages never rebuild them."""
     materials = read_materials(MATERIALS_PATH)
     model = read_model(model_path)
     errors = config_validator(model, materials)
     if errors:
         raise ConfigError(f"{model_path} has {len(errors)} errors:\n  " + "\n  ".join(errors))
     model["materials"] = select_used_materials(model["shapes"], materials)
-    return create_sample_points(model)
+    model["frequencies"] = calculate_sweep_frequencies(model.pop("frequency"))
+    model["monitors"] = create_monitor_points(model["monitors"])
+    return model
 
 def gerber_config_parser(model_path, shapes):
     """Read and validate the optional <gerber> section; only --extract calls it, so a normal run never checks it.
@@ -383,20 +387,19 @@ def select_used_materials(shapes, materials):
     return used_materials
 
 # =========================================
-# Sample points
+# Monitor points
 # =========================================
 
-def create_sample_points(model):
-    """Turn the sweep and the monitor resolutions into explicit point lists, so later stages never rebuild them."""
-    model["frequencies"] = calculate_sweep_frequencies(model.pop("frequency"))
+def create_monitor_points(monitors):
+    """Turn each far field resolution into theta / phi angles and each near field resolution into an x / y / z grid;
+    the s_params monitors have no points and stay as they are."""
     far_fields = []
-    for far_field in model["monitors"]["far_field"]:
+    for far_field in monitors["far_field"]:
         far_fields.append(create_far_field_angles(far_field))
     near_fields = []
-    for near_field in model["monitors"]["near_field"]:
+    for near_field in monitors["near_field"]:
         near_fields.append(create_near_field_grid(near_field))
-    model["monitors"] = {"far_field": far_fields, "near_field": near_fields, "s_params": model["monitors"]["s_params"]}
-    return model
+    return {"far_field": far_fields, "near_field": near_fields, "s_params": monitors["s_params"]}
 
 def create_far_field_angles(far_field):
     """Replace the angle resolution by theta 0..180 and phi 0..360; phi stops before 360, the same direction as 0."""
@@ -429,10 +432,13 @@ def create_near_field_grid(near_field):
 # =========================================
 
 def load_xml_root(path, root_tag):
-    """Parse an XML file and check its root tag."""
+    """Parse an XML file and check its root tag. An empty file (a new project) points the user to the examples."""
     try:
         root = ET.parse(path).getroot()
     except (ET.ParseError, OSError) as error:
+        is_empty = isinstance(error, ET.ParseError) and not Path(path).read_text(errors = "ignore").strip()
+        if is_empty:
+            raise ConfigError(f"{path} is empty: copy into it one of the examples from {EXAMPLES_DIR}")
         raise ConfigError(f"{path}: cannot read XML ({error})")
     if root.tag != root_tag:
         raise ConfigError(f"{path}: root tag must be <{root_tag}>, got <{root.tag}>")

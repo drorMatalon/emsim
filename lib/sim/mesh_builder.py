@@ -1,4 +1,5 @@
-# Builds the FDTD mesh inside the CSX grid: lines on every edge and polygon corner, a few forced lines in thin dielectrics, then smoothing.
+# Builds the FDTD mesh inside the CSX grid: lines on every edge and polygon corner, finer lines around metal edges,
+# a few forced lines in thin dielectrics, then smoothing.
 
 # =========================================
 # Imports
@@ -7,30 +8,33 @@
 import math
 
 from lib.common_functions import calculate_air_region
-from lib.support.defines import AXES, LIGHT_SPEED, MESH_GRADING_RATIO, MESH_SNAP_TOLERANCE, MIN_CELLS_PER_DIELECTRIC, MM, PML_CELLS
+from lib.support.defines import AXES, FINER_MESH_FACTOR, LIGHT_SPEED, MESH_GRADING_RATIO, MESH_SNAP_TOLERANCE
+from lib.support.defines import MIN_CELLS_PER_DIELECTRIC, MM, PML_CELLS
 
 # =========================================
 # Classes and functions
 # =========================================
 
 def mesh_builder(csx, params):
-    """Fill the CSX grid with mesh lines in mm: lines on every edge, then smoothed so no cell exceeds the max size."""
-    max_cell_size = calculate_max_cell_size(params)
+    """Fill the CSX grid with mesh lines in mm: lines on every edge, then smoothed so no cell exceeds the default size."""
+    default_cell_size = calculate_default_cell_size(params)
     air_region = calculate_air_region(params["shapes"], params["mesh"]["air_margin"], params["frequencies"][0])
     grid = csx.GetGrid()
     grid.SetDeltaUnit(MM)
     for axis in AXES:
         lines = get_edge_lines(params, axis)
-        lines += create_dielectric_lines(params, axis, max_cell_size)
-        lines += create_boundary_lines(air_region, axis, max_cell_size)
+        lines += create_metal_edge_lines(params, axis, default_cell_size, lines)
+        lines += create_dielectric_lines(params, axis, default_cell_size)
+        lines += create_boundary_lines(air_region, axis, default_cell_size)
         lines = sorted(set(lines))
         grid.AddLine(axis, lines)
-        grid.SmoothMeshLines(axis, max_cell_size, MESH_GRADING_RATIO)
+        grid.SmoothMeshLines(axis, default_cell_size, MESH_GRADING_RATIO)
         snap_to_required_lines(grid, axis, lines)
     return csx
 
-def calculate_max_cell_size(params):
-    """The largest allowed cell in mm: the shortest wavelength (highest frequency, densest material) over cells_per_wavelength."""
+def calculate_default_cell_size(params):
+    """The cell size in mm away from any edge: the shortest wavelength (highest frequency, densest material) over
+    cells_per_wavelength. Near edges and in thin dielectrics the cells get smaller; no cell is ever bigger."""
     highest_refractive_index = 1.0
     for material in params["materials"].values():
         if material["type"] == "dielectric":
@@ -55,7 +59,45 @@ def get_edge_lines(params, axis):
         lines += [near_field[axis][0], near_field[axis][-1]]
     return lines
 
-def create_dielectric_lines(params, axis, max_cell_size):
+def create_metal_edge_lines(params, axis, default_cell_size, edge_lines):
+    """A line one fine cell away on both sides of every metal edge, where the field peaks. A line too close to
+    another line is skipped, since the smallest cell sets the time step of the whole run."""
+    fine_cell_size = default_cell_size / FINER_MESH_FACTOR
+    lines = []
+    for edge in find_metal_edges(params, axis):
+        for line in [edge - fine_cell_size, edge + fine_cell_size]:
+            if is_far_from_other_lines(line, edge, edge_lines + lines, fine_cell_size):
+                lines.append(line)
+    return lines
+
+def is_far_from_other_lines(line, own_edge, existing_lines, min_distance):
+    """True when the line is at least min_distance from every existing line except its own edge."""
+    for existing_line in existing_lines:
+        if existing_line == own_edge:
+            continue
+        if abs(line - existing_line) < min_distance:
+            return False
+    return True
+
+def find_metal_edges(params, axis):
+    """The edges of every metal and PEC shape along axis: both ends of a box, every corner of a polygon on its plane
+    axes. A flat sheet has no edge along its own thin axis, so it adds none there."""
+    edges = []
+    for shape in params["shapes"]:
+        if params["materials"][shape["material"]]["type"] not in ["metal", "pec"]:
+            continue
+        low, high = shape[axis]
+        if low == high:
+            continue
+        if shape["shape"] == "polygon" and shape["axis"] != axis:
+            plane_axes = [other for other in AXES if other != shape["axis"]]
+            corner_index = plane_axes.index(axis)
+            edges += [point[corner_index] for point in shape["points"]]
+        else:
+            edges += [low, high]
+    return edges
+
+def create_dielectric_lines(params, axis, default_cell_size):
     """Force at least MIN_CELLS_PER_DIELECTRIC cells across a thin dielectric (like a substrate thickness),
     since smoothing alone would put just one cell there and miss the field inside it."""
     lines = []
@@ -63,16 +105,16 @@ def create_dielectric_lines(params, axis, max_cell_size):
         if params["materials"][shape["material"]]["type"] != "dielectric":
             continue
         low, high = shape[axis]
-        if high - low < MIN_CELLS_PER_DIELECTRIC * max_cell_size:
+        if high - low < MIN_CELLS_PER_DIELECTRIC * default_cell_size:
             cell_size = (high - low) / MIN_CELLS_PER_DIELECTRIC
             for index in range(MIN_CELLS_PER_DIELECTRIC + 1):
                 lines.append(low + index * cell_size)
     return lines
 
-def create_boundary_lines(air_region, axis, max_cell_size):
+def create_boundary_lines(air_region, axis, default_cell_size):
     """Place the outer mesh lines PML_CELLS cells beyond the air region, since openEMS builds the PML in the outermost cells."""
     low, high = air_region[axis]
-    pml_size = PML_CELLS * max_cell_size
+    pml_size = PML_CELLS * default_cell_size
     return [low - pml_size, high + pml_size]
 
 def snap_to_required_lines(grid, axis, required_lines):

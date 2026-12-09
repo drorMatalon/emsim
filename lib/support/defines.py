@@ -16,6 +16,7 @@ MATERIALS_PATH = EMSIM_DIR / "materials" / "materials.xml"
 OPENEMS_DIR = EMSIM_DIR / "openEMS"
 VIEWER_PATH = OPENEMS_DIR / "AppCSXCAD.exe"
 RECENT_PROJECTS_PATH = EMSIM_DIR / "history.txt"
+EXAMPLES_DIR = EMSIM_DIR / "docs" / "config_example"
 
 MODEL_FILE_NAME = "model.xml"
 HISTORY_DIR_NAME = "History"
@@ -76,6 +77,7 @@ MIN_CELLS_PER_DIELECTRIC = 4
 MESH_GRADING_RATIO = 1.4
 PML_CELLS = 8
 MESH_SNAP_TOLERANCE = 1e-6
+FINER_MESH_FACTOR = 3
 
 # =========================================
 # Simulation

@@ -8,7 +8,7 @@ import json
 import shutil
 from pathlib import Path
 
-from lib.support.defines import AXES, HISTORY_DIR_NAME, HISTORY_FILE_NAME, MODEL_FILE_NAME, OUTPUTS_DIR_NAME, SIM_DIR_NAME
+from lib.support.defines import AXES, EXAMPLES_DIR, HISTORY_DIR_NAME, HISTORY_FILE_NAME, MODEL_FILE_NAME, OUTPUTS_DIR_NAME, SIM_DIR_NAME
 
 # =========================================
 # Project folder
@@ -30,7 +30,8 @@ def validate_project_root(root):
     if not root.is_dir():
         raise ProjectError(f"project folder {root} does not exist")
     if not (root / MODEL_FILE_NAME).is_file():
-        raise ProjectError(f"project folder {root} has no {MODEL_FILE_NAME}")
+        raise ProjectError(f"project folder {root} has no {MODEL_FILE_NAME}: create it by copying one of the examples "
+                           f"from {EXAMPLES_DIR} into the folder and renaming it to {MODEL_FILE_NAME}")
 
 def create_project_paths(root):
     """Build every path of the project in one place, so no other module builds paths by hand."""

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QFileSystemWatcher, Qt, QTimer
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QFont, QPixmap, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox
 from PyQt6.QtWidgets import QPlainTextEdit, QProgressBar, QPushButton, QTabWidget, QVBoxLayout, QWidget
@@ -43,7 +43,6 @@ LOGO_PATH = EMSIM_DIR / "docs" / "logo.png"
 LOGO_HEIGHT = 64
 NOTEPAD_PLUS_PLUS_PATHS = [Path(r"C:\Program Files\Notepad++\notepad++.exe"),
                            Path(r"C:\Program Files (x86)\Notepad++\notepad++.exe")]
-MODEL_SAVE_DELAY_MS = 300
 
 def main_window(root = None):
     """Open the emsim window, with the project at root loaded when given; returns the exit code once it is closed.
@@ -62,12 +61,11 @@ def main_window(root = None):
 # =========================================
 
 class MainWindow(QMainWindow):
-    """The window and its actions. The project is loaded again before every action, and whenever model.xml is saved,
-    so an edit to model.xml is always what runs; model.xml itself is edited in an outside editor (Edit model)."""
+    """The window and its actions. The project is read only on Load and again before every action, so an edit to
+    model.xml is always what runs; model.xml itself is edited in an outside editor (Edit model)."""
 
     def __init__(self):
-        """Build the path line, the side panel and the screen, then connect the runner that runs the actions and the
-        watcher that notices when model.xml is saved."""
+        """Build the path line, the side panel and the screen, then connect the runner that runs the actions."""
         super().__init__()
         self.setWindowTitle("emsim")
         self.resize(1400, 850)
@@ -76,12 +74,6 @@ class MainWindow(QMainWindow):
         self.runner.output_received.connect(self.write_console)
         self.runner.progress_changed.connect(self.show_progress)
         self.runner.finished.connect(self.handle_finished)
-        self.model_watcher = QFileSystemWatcher(self)
-        self.model_watcher.fileChanged.connect(self.handle_model_saved)
-        self.model_save_timer = QTimer(self)
-        self.model_save_timer.setSingleShot(True)
-        self.model_save_timer.setInterval(MODEL_SAVE_DELAY_MS)
-        self.model_save_timer.timeout.connect(self.reload_saved_model)
         layout = QVBoxLayout()
         layout.setContentsMargins(14, 12, 14, 8)
         layout.setSpacing(10)
@@ -236,29 +228,9 @@ class MainWindow(QMainWindow):
         except ProjectError as error:
             self.project = None
             self.write_console(f"Error: {error}\n", ERROR_COLOR)
-        self.watch_model()
         self.show_project_info()
         self.update_buttons()
         return self.project is not None
-
-    def watch_model(self):
-        """Watch the loaded model.xml only. It is set again on every read, since an editor that saves by replacing
-        the file drops the watch."""
-        watched_files = self.model_watcher.files()
-        if watched_files:
-            self.model_watcher.removePaths(watched_files)
-        if self.project is not None:
-            self.model_watcher.addPath(str(self.project["paths"]["model"]))
-
-    def handle_model_saved(self, path):
-        """model.xml was saved: wait MODEL_SAVE_DELAY_MS before reading it, since one save can fire several signals
-        and the editor may still be writing; every new signal restarts the wait."""
-        self.model_save_timer.start()
-
-    def reload_saved_model(self):
-        """Read the saved model.xml, so the info card and any model errors show right away, before Run is pressed."""
-        if self.project is not None:
-            self.refresh_project()
 
     def write_project_errors(self):
         """Print the model and gerber errors of the loaded project in red, or that the model is fine."""
@@ -336,7 +308,7 @@ class MainWindow(QMainWindow):
 
     def edit_model(self):
         """Open model.xml in an outside editor, which stays open on its own; it works even when the model has errors,
-        since that is when it is needed most. Saving it reloads the project here (see reload_saved_model).
+        since that is when it is needed most. Press Load (or any action) to read the edit.
         CREATE_NO_WINDOW keeps VS Code's code.cmd from flashing a console window."""
         editor = find_editor()
         model_path = self.project["paths"]["model"]

@@ -44,8 +44,8 @@ emsim.bat --root C:\path\to\project      # open the GUI with the project loaded
 - **Bottom**: while an action runs, the elapsed time, plus the openEMS step and energy during a simulation;
   the logo in the corner.
 
-model.xml is edited outside the GUI (Edit model). Saving it refreshes the project card at once, model errors
-included, and it is read again before every action, so the latest edit is what runs.
+model.xml is edited outside the GUI (Edit model). Press Load to read your edit and see its errors; it is also read
+again before every action, so the latest saved edit is what runs.
 Every button runs the same headless command below as a child process, so the GUI and the terminal give the
 same results.
 
