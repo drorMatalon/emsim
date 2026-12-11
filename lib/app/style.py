@@ -119,7 +119,7 @@ QTabBar::tab:hover {{
     color: {TEXT};
 }}
 
-QPlainTextEdit, QListWidget {{
+QPlainTextEdit, QListWidget, QTextBrowser {{
     background: {PANEL};
     border: 1px solid {BORDER};
     border-radius: 6px;

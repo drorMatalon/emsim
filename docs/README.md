@@ -1,4 +1,4 @@
-# emsim - REV_13
+# emsim - REV_15
 Developed by Dror Matalon, based on [openEMS](https://openems.de) (open source FDTD solver)
 
 Copyright (C) 2026 Dror Matalon. Licensed under the GNU GPL v3, see [LICENSE](../LICENSE).
@@ -38,9 +38,13 @@ emsim.bat --root C:\path\to\project      # open the GUI with the project loaded
 | View results | summary + plots in the Results tab; refused, with the reason in the console, before any run |
 | Clear | empties History, Sim and Outputs (model.xml kept) without running; asks first |
 | Stop | kills the running action; the next run redoes what was cut short |
+| Docs | shows the Docs tab; works with no project loaded |
 
-- **Right**: the Console (the run output, as in the terminal; errors in red) and Results (summary.json + the
-  PNG plots).
+- **Right**: three tabs:
+  - **Console**: the run output, as in the terminal; errors in red.
+  - **Results**: summary.json and the PNG plots. A far field monitor is drawn live from its CSV instead: the polar
+    cuts and a 3D pattern you can rotate with the mouse.
+  - **Docs**: this README, the model guide and the solver physics; the last line opens the model examples folder.
 - **Bottom**: while an action runs, the elapsed time, plus the openEMS step and energy during a simulation;
   the logo in the corner.
 

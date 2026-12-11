@@ -68,8 +68,8 @@ on top of a 1.6 mm board, current along y:
 | Monitor | Holds | Gives |
 |---|---|---|
 | `<s_params>` | `port`, `port` | exactly 2 ports in S_ij order (first = i receiving, second = j excited): \|S_ij\| over frequency; the same port twice gives S_ii in dB + Smith chart. The S matrix of all ports is always saved |
-| `<far_field>` | `name`, `port`, `frequency`, `resolution` [deg] | directivity polar cuts + CSV of E_theta, E_phi |
-| `<near_field>` | `name`, `port`, `frequency`, `x`, `y`, `z`, `resolution` [mm] | \|E\| heatmaps + CSV of Ex, Ey, Ez |
+| `<far_field>` | `name`, `port`, `frequency`, `resolution` [deg] | directivity polar cuts (+ a rotatable 3D pattern in the GUI) + CSV of E_theta, E_phi |
+| `<near_field>` | `name`, `port`, `frequency`, `x`, `y`, `z`, `resolution` [mm] | \|E\| vector map (heatmap + direction arrows) + CSV of Ex, Ey, Ez |
 
 Monitor rules: the port must exist, the frequency must be a sweep point, a near field is a plane
 (exactly one constant axis) inside the air region, and the grid sizes are limited.

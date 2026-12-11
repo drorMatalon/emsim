@@ -1,5 +1,6 @@
 # The emsim GUI window: a project path line on top, the action buttons on the left, and on the right the console
-# (run output, as in the terminal) and the results. Every action runs the headless command line as a child process.
+# (run output, as in the terminal), the results and the docs. Every action runs the headless command line as a child
+# process.
 
 # =========================================
 # Imports
@@ -15,11 +16,12 @@ from PyQt6.QtGui import QColor, QFont, QPixmap, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox
 from PyQt6.QtWidgets import QPlainTextEdit, QProgressBar, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
+from lib.app.docs_view import DOCS_DIR, DocsView
 from lib.app.process_runner import ProcessRunner
 from lib.app.project_loader import find_results, project_loader
 from lib.app.results_view import ResultsView
 from lib.app.style import GREEN, MUTED, ORANGE, RED, STYLE_SHEET, TEXT
-from lib.support.defines import COMMAND_COLOR, DONE_COLOR, EMSIM_DIR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
+from lib.support.defines import COMMAND_COLOR, DONE_COLOR, ERROR_COLOR, EXIT_OK, EXIT_STOPPED, GHZ
 from lib.support.defines import RECENT_PROJECTS_COUNT, RECENT_PROJECTS_PATH
 from lib.support.project_handler import ProjectError, clear_generated_dirs
 
@@ -39,7 +41,7 @@ RERUN_COLORS = {
     "up_to_date": GREEN,
 }
 
-LOGO_PATH = EMSIM_DIR / "docs" / "logo.png"
+LOGO_PATH = DOCS_DIR / "logo.png"
 LOGO_HEIGHT = 64
 NOTEPAD_PLUS_PLUS_PATHS = [Path(r"C:\Program Files\Notepad++\notepad++.exe"),
                            Path(r"C:\Program Files (x86)\Notepad++\notepad++.exe")]
@@ -157,16 +159,18 @@ class MainWindow(QMainWindow):
         self.stop_button.setObjectName("danger")
         self.stop_button.setToolTip("Kill the running action")
         self.stop_button.clicked.connect(self.runner.stop)
+        self.docs_button = QPushButton("Docs")
+        self.docs_button.setToolTip("Show the Docs tab: the README, the model guide, the solver physics and the model "
+                                    "examples")
+        self.docs_button.clicked.connect(self.view_docs)
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         layout.addWidget(self.info_label)
         layout.addSpacing(10)
         for button in [self.edit_button, self.view_button, self.run_button, self.extract_button, self.results_button,
-                       self.clear_button, self.stop_button]:
-            button.setMinimumHeight(38)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            layout.addWidget(button)
+                       self.clear_button, self.stop_button, self.docs_button]:
+            add_panel_button(layout, button)
         layout.addStretch(1)
         side_panel = QWidget()
         side_panel.setFixedWidth(250)
@@ -174,7 +178,7 @@ class MainWindow(QMainWindow):
         return side_panel
 
     def create_screen(self):
-        """The Console tab (run output and messages, as in the terminal) and the Results tab."""
+        """The Console tab (run output and messages, as in the terminal), the Results tab and the Docs tab."""
         self.console = QPlainTextEdit()
         self.console.setReadOnly(True)
         self.console.setFont(QFont("Consolas", 10))
@@ -183,9 +187,11 @@ class MainWindow(QMainWindow):
         self.console_tab = QWidget()
         self.console_tab.setLayout(console_layout)
         self.results_view = ResultsView()
+        self.docs_view = DocsView()
         self.tabs = QTabWidget()
         self.tabs.addTab(self.console_tab, "Console")
         self.tabs.addTab(self.results_view, "Results")
+        self.tabs.addTab(self.docs_view, "Docs")
         return self.tabs
 
     # =========================================
@@ -384,6 +390,10 @@ class MainWindow(QMainWindow):
         self.results_view.show_results(result_paths)
         self.tabs.setCurrentWidget(self.results_view)
 
+    def view_docs(self):
+        """Show the Docs tab, with its list of documents; it works with no project loaded."""
+        self.tabs.setCurrentWidget(self.docs_view)
+
     def start_action(self, action):
         """Print the command, as it would be typed in a terminal, then run it and show its output in the console.
         The progress row shows from the start, so a long silent step never looks like a frozen window."""
@@ -454,7 +464,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.hide()
 
 # =========================================
-# Recent projects and editor
+# Recent projects, editor and buttons
 # =========================================
 
 def read_recent_projects():
@@ -470,6 +480,12 @@ def read_recent_projects():
         if line.strip() and Path(line.strip()).is_dir():
             recent_projects.append(line.strip())
     return recent_projects
+
+def add_panel_button(layout, button):
+    """Add a button to a side bar, at the bars' common height and with a hand cursor."""
+    button.setMinimumHeight(38)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    layout.addWidget(button)
 
 def find_editor():
     """The first editor found on this PC: VS Code (its code command on PATH), then Notepad++ (its usual install

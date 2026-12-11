@@ -10,19 +10,24 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QPlainTextEdit, QSizePolicy, QStackedWidget, QWidget
 
+from lib.app.far_field_view import create_far_field_canvas
+from lib.support.defines import SUMMARY_FILE_NAME
+
 # =========================================
 # Classes and functions
 # =========================================
 
 class ResultsView(QWidget):
-    """Shows the saved results as they are: plots are the PNG files post-processing wrote, so no plotting code
-    lives in the GUI; the summary is summary.json written as plain lines."""
+    """Shows the saved results: plots are the PNG files post-processing wrote, except far field monitors, drawn live
+    from their CSV so the 3D pattern can be rotated; the summary is summary.json written as plain lines."""
 
     def __init__(self):
-        """Build the file list on the left, and on the right an image or the summary text, whichever is selected."""
+        """Build the file list on the left, and on the right an image, a far field view or the summary text,
+        whichever is selected."""
         super().__init__()
         self.result_paths = []
         self.pixmap = None
+        self.far_field_canvas = None
         self.file_list = QListWidget()
         self.file_list.setFixedWidth(200)
         self.file_list.currentRowChanged.connect(self.show_result)
@@ -53,7 +58,8 @@ class ResultsView(QWidget):
             self.screen.setCurrentWidget(self.image_label)
 
     def show_result(self, row):
-        """Show the selected file: the summary as text, a plot as an image scaled to the screen."""
+        """Show the selected file: the summary as text, a far field monitor as a live view, any other plot as an
+        image scaled to the screen."""
         if row < 0 or row >= len(self.result_paths):
             return
         result_path = self.result_paths[row]
@@ -62,9 +68,22 @@ class ResultsView(QWidget):
             self.summary_text.setPlainText(create_summary_text(summary))
             self.screen.setCurrentWidget(self.summary_text)
             return
+        far_field_monitor = find_far_field_monitor(result_path)
+        if far_field_monitor is not None:
+            self.show_far_field(result_path.with_suffix(".csv"), far_field_monitor)
+            return
         self.pixmap = QPixmap(str(result_path))
         self.screen.setCurrentWidget(self.image_label)
         self.scale_image()
+
+    def show_far_field(self, csv_path, far_field_monitor):
+        """Draw the far field monitor in a new canvas, replacing the one of the previously selected monitor."""
+        if self.far_field_canvas is not None:
+            self.screen.removeWidget(self.far_field_canvas)
+            self.far_field_canvas.deleteLater()
+        self.far_field_canvas = create_far_field_canvas(csv_path, far_field_monitor)
+        self.screen.addWidget(self.far_field_canvas)
+        self.screen.setCurrentWidget(self.far_field_canvas)
 
     def scale_image(self):
         """Fit the plot into the screen, keeping its aspect ratio, so it is never cut and never stretched."""
@@ -77,6 +96,18 @@ class ResultsView(QWidget):
         """Rescale the plot whenever the window size changes."""
         super().resizeEvent(event)
         self.scale_image()
+
+def find_far_field_monitor(result_path):
+    """The summary.json entry of the far field monitor this plot belongs to, or None for any other plot, or when
+    summary.json or the monitor's CSV is missing (then the PNG is shown as before)."""
+    summary_path = result_path.parent / SUMMARY_FILE_NAME
+    if not summary_path.is_file() or not result_path.with_suffix(".csv").is_file():
+        return None
+    summary = json.loads(summary_path.read_text(encoding = "utf-8"))
+    for far_field_monitor in summary.get("far_field", []):
+        if far_field_monitor["name"] == result_path.stem:
+            return far_field_monitor
+    return None
 
 def create_summary_text(summary):
     """Write summary.json as plain lines, one per monitor: its kind, then each field as "key value"."""

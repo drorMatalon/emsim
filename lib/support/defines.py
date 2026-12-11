@@ -94,6 +94,8 @@ INCIDENT_POWER = 1.0
 FAR_FIELD_CUT_PHIS = [0, 90]
 BEAMWIDTH_LEVEL_DB = -3.0
 REFLECTION_BANDWIDTH_LEVEL_DB = -3.0
+MATCH_LEVEL_DB = -10.0
+NEAR_FIELD_ARROWS_PER_SIDE = 20
 
 # =========================================
 # Gerber extraction
